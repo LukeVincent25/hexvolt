@@ -1,9 +1,6 @@
-/* HexVolt shell worker: cache the install shell; network-first for navigations.
-   Paths are relative to the worker's own location so it works under a subpath
-   such as GitHub Pages (/hexvolt/). */
-const CACHE = "hexvolt-shell-v16";
-const BASE = new URL("./", self.location.href);
-const SHELL_FILES = [
+/* HexVolt shell worker: cache the install shell; network-first for navigations. */
+const CACHE = "hexvolt-shell-v17";
+const SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
@@ -11,8 +8,6 @@ const SHELL_FILES = [
   "./icon-192.png",
   "./icon-512.png",
 ];
-const SHELL = SHELL_FILES.map((p) => new URL(p, BASE).href);
-const INDEX = new URL("./index.html", BASE).href;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -27,15 +22,33 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("hexvolt-shell-") && key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
 
+function scopeBase() {
+  return new URL("./", self.registration.scope).pathname;
+}
+
+function relPath(pathname) {
+  const base = scopeBase();
+  if (pathname === base || pathname === base.slice(0, -1)) return "";
+  if (pathname.startsWith(base)) return pathname.slice(base.length);
+  return pathname.replace(/^\//, "");
+}
+
 function isShellPath(pathname) {
-  if (!pathname.startsWith(BASE.pathname)) return false;
-  const rel = "./" + pathname.slice(BASE.pathname.length);
-  return SHELL_FILES.includes(rel) || rel === "./sw.js";
+  const rel = relPath(pathname);
+  return (
+    rel === "" ||
+    rel === "index.html" ||
+    rel === "manifest.json" ||
+    rel === "apple-touch-icon.png" ||
+    rel === "icon-192.png" ||
+    rel === "icon-512.png" ||
+    rel === "sw.js"
+  );
 }
 
 self.addEventListener("fetch", (event) => {
@@ -44,17 +57,16 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.startsWith(BASE.pathname)) return;
 
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(INDEX, copy)).catch(() => {});
+          caches.open(CACHE).then((cache) => cache.put("./index.html", copy)).catch(() => {});
           return res;
         })
-        .catch(() => caches.match(INDEX).then((hit) => hit || caches.match(SHELL[0]))),
+        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./"))),
     );
     return;
   }
