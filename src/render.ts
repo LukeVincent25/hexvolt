@@ -14,6 +14,7 @@ import {
 } from "./terrain";
 import { isExplored, isRevealed } from "./vision";
 import { FLIGHT_CLEARANCE, flightHeight, groundHeight } from "./flight";
+import { SALVAGE_ABSORB_T } from "./salvage";
 import { bindMuzzleReader } from "./muzzle";
 import { showsPowerBar } from "./powerHud";
 import {
@@ -577,16 +578,21 @@ function syncDrops(state: GameState): void {
     let obj = dropMeshes.get(drop.id);
     if (!obj) {
       obj = createSalvagePickup(drop.size);
+      obj.userData.baseScale = obj.scale.x;
       actorGroup.add(obj);
       dropMeshes.set(drop.id, obj);
     }
     const tile = state.tiles.get(hexKey(drop.q, drop.r));
     const ground = (tile?.elevation ?? 0.25) * 26;
-    const t = Math.min(1, drop.age / 0.42);
-    const arc = Math.sin(t * Math.PI) * (drop.size === "core" ? 16 : 12);
-    const settle = t < 1 ? t : 1;
-    const hover = 8.5 + Math.sin(state.time * 2.6 + drop.x) * 1.1;
-    obj.position.set(drop.x, ground + 3.4 + arc * (1 - settle * 0.15) + hover * settle, drop.y);
+    const t = Math.min(1, drop.age / SALVAGE_ABSORB_T);
+    const ease = t * t * (3 - 2 * t);
+    const hq = hexToPixel(0, 0);
+    const x = drop.x + (hq.x - drop.x) * ease;
+    const z = drop.y + (hq.y - drop.y) * ease;
+    const hop = Math.sin(t * Math.PI) * (drop.size === "core" ? 18 : 14);
+    obj.position.set(x, ground + 6.2 + hop, z);
+    const baseScale = typeof obj.userData.baseScale === "number" ? obj.userData.baseScale : 1;
+    obj.scale.setScalar(baseScale * Math.max(0.18, 1 - ease * 0.82));
     obj.visible = Boolean(tile && (tile.visible || tile.explored));
     animateModel(obj, state.time + drop.age, 0.016);
   }

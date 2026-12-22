@@ -13,7 +13,7 @@ import {
   wireRangeFor,
 } from "./power";
 import { forceKillAll, updateCombat } from "./combat";
-import { tickSalvage, tryCollectSalvage } from "./salvage";
+import { tickSalvage } from "./salvage";
 import { planWave, previewPaths, startWave, updateEnemies } from "./enemies";
 import {
   canPipe,
@@ -146,10 +146,14 @@ export function createGame(seed = (Math.random() * 1e9) | 0): GameState {
 
 export function tick(state: GameState, dt: number): void {
   if (state.phase === "victory" || state.phase === "defeat") {
+    tickSalvage(state, dt);
     decayFx(state, dt);
     return;
   }
-  if (state.pendingUnlocks.length > 0) return;
+  if (state.pendingUnlocks.length > 0) {
+    tickSalvage(state, dt);
+    return;
+  }
   if (state.speed !== 1 && state.speed !== 2) state.speed = 1;
   const step = dt * state.speed;
   state.time += step;
@@ -393,8 +397,6 @@ export function handleTapHex(
 ): string | null {
   const tile = state.tiles.get(hexKey(hex.q, hex.r));
   if (!tile) return null;
-
-  if (tryCollectSalvage(state, hex, world)) return null;
 
   if (state.mode === "inspect") {
     const pix = world ?? hexToPixel(hex.q, hex.r);
