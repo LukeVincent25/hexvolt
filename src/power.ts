@@ -1,5 +1,5 @@
 import { drawWatts, genWatts, getDef } from "./buildings";
-import { clamp, dist, hexDist, hexKey, hexNeighbors, hexToPixel, uid } from "./hex";
+import { clamp, dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, uid } from "./hex";
 import { profileFor, storeCapacity } from "./upgrades";
 import {
   CAPACITOR_JOULES,
@@ -186,22 +186,6 @@ function topologyError(
   if (wireCount(state, a) >= profileFor(sa).linkCap) return "Link capacity full";
   if (wireCount(state, b) >= profileFor(sb).linkCap) return "Link capacity full";
   return null;
-}
-
-function distPointToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  if (len2 <= 1e-8) return dist(px, py, ax, ay);
-  const t = clamp(((px - ax) * dx + (py - ay) * dy) / len2, 0, 1);
-  return dist(px, py, ax + t * dx, ay + t * dy);
 }
 
 function normalizeWire(wire: Wire): void {
@@ -917,7 +901,8 @@ export function hitWire(
     if (!sa || !sb) continue;
     const pa = hexToPixel(sa.q, sa.r);
     const pb = hexToPixel(sb.q, sb.r);
-    const d = distPointToSegment(wx, wy, pa.x, pa.y, pb.x, pb.y);
+    const route = linkEdgeRoute(pa.x, pa.y, pb.x, pb.y);
+    const d = distToPolyline(wx, wy, route);
     if (d > maxDist) continue;
     if (best && d >= best.d) continue;
     const da = dist(wx, wy, pa.x, pa.y);

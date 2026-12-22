@@ -1,4 +1,5 @@
 import { ZOOM_MAX, ZOOM_MIN, type Camera, type GameState, type Hex } from "./types";
+import { PIPE_HIT_RADIUS, WIRE_HIT_RADIUS } from "./hex";
 import { hitPipe, hitWire } from "./game";
 import { pickHex, pickPipe, pickWire, screenToWorld as pickWorld } from "./render";
 
@@ -232,8 +233,8 @@ export function tickHold(
   }
   if (tile && state.mode === "inspect" && heldMs >= 400 && !ptr.infoFired) {
     const w = screenToWorld(ptr.downPos.x, ptr.downPos.y, canvas, ptr.cam);
-    const wire = hitWire(state, w.x, w.y, 22 / ptr.cam.zoom);
-    const pipe = hitPipe(state, w.x, w.y, 16 / ptr.cam.zoom);
+    const wire = hitWire(state, w.x, w.y, WIRE_HIT_RADIUS / ptr.cam.zoom);
+    const pipe = hitPipe(state, w.x, w.y, PIPE_HIT_RADIUS / ptr.cam.zoom);
     if (!wire && !pipe) {
       ptr.hold = true;
       ptr.infoFired = true;
@@ -244,14 +245,14 @@ export function tickHold(
   if (heldMs < 280) return;
   const w = screenToWorld(ptr.downPos.x, ptr.downPos.y, canvas, ptr.cam);
   if (state.mode === "wire") {
-    const wire = hitWire(state, w.x, w.y, 22 / ptr.cam.zoom);
-    const pipe = hitPipe(state, w.x, w.y, 16 / ptr.cam.zoom);
+    const wire = hitWire(state, w.x, w.y, WIRE_HIT_RADIUS / ptr.cam.zoom);
+    const pipe = hitPipe(state, w.x, w.y, PIPE_HIT_RADIUS / ptr.cam.zoom);
     if (wire || pipe) ptr.hold = true;
     return;
   }
   ptr.hold = true;
   if (state.mode === "inspect") {
-    const hit = hitWire(state, w.x, w.y, 22 / ptr.cam.zoom);
+    const hit = hitWire(state, w.x, w.y, WIRE_HIT_RADIUS / ptr.cam.zoom);
     if (hit) {
       ptr.dragKind = "wire";
       ptr.dragId = hit.wireId;
@@ -261,7 +262,7 @@ export function tickHold(
     }
   }
   if (state.mode === "pipe" || state.mode === "inspect") {
-    const hit = hitPipe(state, w.x, w.y, 16 / ptr.cam.zoom);
+    const hit = hitPipe(state, w.x, w.y, PIPE_HIT_RADIUS / ptr.cam.zoom);
     if (hit) {
       ptr.dragKind = "pipe";
       ptr.dragId = hit.pipeId;
