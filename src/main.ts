@@ -150,7 +150,10 @@ function boot(): void {
         showToast(msg);
         audio.play(msg.includes("online") ? "place" : "deny");
       }
-      if (msg?.includes("online")) collapseChrome();
+      if (msg?.includes("online")) {
+        collapseChrome();
+        clearSelection(state);
+      }
     },
     onCancelBuild: () => {
       cancelBuildPreview(state);

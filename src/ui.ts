@@ -106,7 +106,6 @@ const ICONS: Record<string, string> = {
   more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>`,
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
   hq: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 8v8l-8 5-8-5V8z"/><circle cx="12" cy="12" r="2.4"/></svg>`,
-  elev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18 12 6l8 12"/><path d="M8 18h8"/></svg>`,
 };
 
 const MODES: { mode: Mode; label: string; aria: string }[] = [
@@ -540,7 +539,12 @@ function bindStatLongPress(node: HTMLElement, stat: StatSquare): void {
     timer = window.setTimeout(() => {
       if (!tracking) return;
       held = true;
-      openStatTip(liveStat.get(node) ?? stat);
+      const live = liveStat.get(node) ?? stat;
+      if (live.trait && liveState?.selectedHex) {
+        openTerrainInfo(liveState, liveState.selectedHex.q, liveState.selectedHex.r, live.trait);
+        return;
+      }
+      openStatTip(live);
     }, 380);
   });
   node.addEventListener("pointermove", (e) => {
@@ -754,17 +758,6 @@ export function collapseChrome(): void {
   setMenuOpen(false);
 }
 
-function factChip(iconName: string, text: string, trait: TerrainTrait): HTMLElement {
-  const chip = el("span", "hv-fact");
-  chip.dataset.trait = trait;
-  if (iconName === "iron" || iconName === "crystal" || iconName === "rare") {
-    chip.append(currencyIcon(iconName), el("span", undefined, text));
-  } else {
-    chip.append(icon(iconName), el("span", undefined, text));
-  }
-  return chip;
-}
-
 function selectedTerrain(): { state: GameState; tile: NonNullable<ReturnType<GameState["tiles"]["get"]>> } | null {
   if (!liveState) return null;
   const hex = liveState.selectedHex ?? liveState.pendingBuildHex;
@@ -956,31 +949,6 @@ function fillInspect(state: GameState): void {
             return pip;
           }),
         );
-      }
-    } else if (!fogged) {
-      refs.inspectChips.hidden = false;
-      const chipKey = [
-        tile.q,
-        tile.r,
-        tile.elevation.toFixed(2),
-        tile.biome,
-        tile.landmark ?? "",
-        tile.resource ?? "",
-      ].join(":");
-      if (refs.inspectChips.dataset.key !== chipKey) {
-        refs.inspectChips.dataset.key = chipKey;
-        const chips = [
-          factChip("elev", tile.elevation.toFixed(2), "elev"),
-          factChip("inspect", biomeLabel(tile.biome), "biome"),
-          factChip("inspect", "Wind", "wind"),
-          factChip("inspect", "Sun", "sun"),
-        ];
-        if (tile.biome === "stream" || tile.landmark === "rapids") chips.push(factChip("inspect", tile.landmark === "rapids" ? "Rapids" : "River", "river"));
-        if (tile.landmark === "geothermal") chips.push(factChip("inspect", "Vent", "vent"));
-        if (tile.landmark && tile.landmark !== "none") chips.push(factChip("inspect", landmarkLabel(tile.landmark), "landmark"));
-        if (tile.resource) chips.push(factChip(tile.resource, tile.resource === "iron" ? "Iron" : tile.resource === "crystal" ? "Crystal" : "Rare", "resource"));
-        chips.push(factChip("inspect", "Rating", "efficiency"));
-        refs.inspectChips.replaceChildren(...chips);
       }
     } else {
       refs.inspectChips.hidden = true;
@@ -1453,8 +1421,6 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
     },
     () => undefined,
   );
-  bindEnvHold(inspectChips);
-
   const confirm = el("div", "hv-confirm hv-glass");
   const confirmHead = el("div", "hv-confirm-head");
   const confirmIcon = el("span", "hv-confirm-ico");
@@ -1464,8 +1430,23 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   confirmBtn.append(document.createTextNode("BUILD"));
   const confirmCancel = btn("hv-confirm-cancel", "Cancel build");
   confirmCancel.append(document.createTextNode("CANCEL"));
-  confirmBtn.addEventListener("click", () => handlers?.onConfirmBuild?.());
-  confirmCancel.addEventListener("click", () => handlers?.onCancelBuild?.());
+  const stopConfirmPointer = (e: Event) => {
+    e.stopPropagation();
+  };
+  confirmBtn.addEventListener("pointerdown", stopConfirmPointer);
+  confirmBtn.addEventListener("pointerup", stopConfirmPointer);
+  confirmCancel.addEventListener("pointerdown", stopConfirmPointer);
+  confirmCancel.addEventListener("pointerup", stopConfirmPointer);
+  confirmBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handlers?.onConfirmBuild?.();
+  });
+  confirmCancel.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handlers?.onCancelBuild?.();
+  });
   const confirmBadges = el("div", "hv-confirm-badges");
   const confirmActions = el("div", "hv-confirm-actions");
   confirmActions.append(confirmCancel, confirmBtn);
