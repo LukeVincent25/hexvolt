@@ -1,5 +1,5 @@
 /* HexVolt shell worker: cache the install shell; network-first for navigations. */
-const CACHE = "hexvolt-shell-v18";
+const CACHE = "hexvolt-shell-v19";
 const SHELL = [
   "./",
   "./index.html",
