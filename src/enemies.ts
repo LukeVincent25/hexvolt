@@ -11,6 +11,7 @@ import {
 } from "./hex";
 import { hash2, mulberry32 } from "./rng";
 import { bossIdForWave, bossName } from "./enemyIntel";
+import { hqImpactHeight } from "./flight";
 import {
   HEX_SIZE,
   MAX_WAVES,
@@ -19,6 +20,7 @@ import {
   type EnemyKind,
   type GameState,
   type Hex,
+  type Particle,
   type StructureKind,
   type WavePlan,
 } from "./types";
@@ -27,6 +29,30 @@ const HQ: Hex = { q: 0, r: 0 };
 const WAYPOINT_CLOSE = 5;
 const TOAST_CLEAR = 2.6;
 const RECOIL_DECAY = 9;
+const HQ_DIVE_START = HEX_SIZE * 1.08;
+const HQ_IMPACT_R = 8.5;
+const HQ_DIVE_SPEED = 1.38;
+const PARTICLE_SOFT_CAP = 260;
+
+interface HqDive {
+  startDist: number;
+  seed: number;
+}
+
+const hqDives = new Map<string, HqDive>();
+
+function diveProgress(dive: HqDive, x: number, y: number): number {
+  const d = dist(x, y, 0, 0);
+  const span = Math.max(1, dive.startDist - HQ_IMPACT_R);
+  return Math.max(0, Math.min(1, 1 - (d - HQ_IMPACT_R) / span));
+}
+
+/** 0 while cruising, 1 at HQ hull impact. Used by combat aim and the renderer. */
+export function hqDiveAmountLive(enemy: Enemy): number {
+  const dive = hqDives.get(enemy.id);
+  if (!dive) return 0;
+  return diveProgress(dive, enemy.x, enemy.y);
+}
 
 const HQ_DAMAGE: Record<EnemyKind, number> = {
   swarmer: 4,
@@ -649,12 +675,128 @@ function speedMul(enemy: Enemy): number {
   return 0.45;
 }
 
+function pushFx(state: GameState, p: Particle): void {
+  if (state.particles.length >= PARTICLE_SOFT_CAP) state.particles.shift();
+  state.particles.push(p);
+}
+
+function hqImpactBurst(state: GameState, enemy: Enemy): void {
+  const hqPix = hexToPixel(0, 0);
+  const hqTile = getTile(state.tiles, HQ);
+  const impactH = hqImpactHeight(hqTile?.elevation);
+  const heavy = enemy.kind === "boss" || enemy.kind === "brute" || enemy.kind === "gunship";
+  const sparkN = heavy ? 18 : 12;
+  const debrisN = heavy ? 12 : 8;
+
+  for (let i = 0; i < sparkN; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 50 + Math.random() * 130;
+    const fiery = i % 3 !== 0;
+    pushFx(state, {
+      x: hqPix.x + (Math.random() - 0.5) * 8,
+      y: hqPix.y + (Math.random() - 0.5) * 8,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 0.22 + Math.random() * 0.2,
+      maxLife: 0.42,
+      size: 1.8 + Math.random() * 2.4,
+      color: fiery ? (Math.random() < 0.5 ? "#ffb347" : "#ff6a2a") : "#7af0ff",
+      kind: "spark",
+      z: 4 + Math.random() * 10,
+      vz: 30 + Math.random() * 50,
+      h: impactH,
+    });
+  }
+  for (let i = 0; i < debrisN; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 36 + Math.random() * 120;
+    pushFx(state, {
+      x: hqPix.x,
+      y: hqPix.y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 0.4 + Math.random() * 0.35,
+      maxLife: 0.78,
+      size: 2 + Math.random() * 2.8,
+      color: i % 2 === 0 ? "#fde68a" : "#fb7185",
+      kind: "debris",
+      z: 3 + Math.random() * 12,
+      vz: 55 + Math.random() * 80,
+      h: impactH,
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    pushFx(state, {
+      x: hqPix.x + (Math.random() - 0.5) * 10,
+      y: hqPix.y + (Math.random() - 0.5) * 10,
+      vx: (Math.random() - 0.5) * 16,
+      vy: -10 - Math.random() * 18,
+      life: 0.38 + Math.random() * 0.22,
+      maxLife: 0.62,
+      size: 4 + Math.random() * 4,
+      color: i % 2 === 0 ? "#94a3b8" : "#fdba74",
+      kind: "smoke",
+      z: 6 + Math.random() * 10,
+      vz: 12 + Math.random() * 16,
+      h: impactH,
+    });
+  }
+  const rings = heavy ? [10, 18, 28] : [8, 15, 24];
+  for (const size of rings) {
+    pushFx(state, {
+      x: hqPix.x,
+      y: hqPix.y,
+      vx: 0,
+      vy: 0,
+      life: 0.34 + size * 0.006,
+      maxLife: 0.34 + size * 0.006,
+      size,
+      color: size > 20 ? "#7af0ff" : "#ffb347",
+      kind: "ring",
+      z: 0.6,
+      vz: 0,
+      h: impactH,
+    });
+  }
+  pushFx(state, {
+    x: hqPix.x,
+    y: hqPix.y,
+    vx: 0,
+    vy: 0,
+    life: 0.16,
+    maxLife: 0.16,
+    size: heavy ? 16 : 12,
+    color: "#fff7d6",
+    kind: "flash",
+    z: 8,
+    vz: 0,
+    h: impactH + 2,
+  });
+  pushFx(state, {
+    x: hqPix.x,
+    y: hqPix.y,
+    vx: 0,
+    vy: 0,
+    life: 0.12,
+    maxLife: 0.12,
+    size: heavy ? 11 : 8,
+    color: "#7af0ff",
+    kind: "flash",
+    z: 10,
+    vz: 0,
+    h: impactH + 4,
+  });
+}
+
 function leakHq(state: GameState, enemy: Enemy): void {
   const dmg = HQ_DAMAGE[enemy.kind];
   state.hqHp = Math.max(0, state.hqHp - dmg);
-  const shake = enemy.kind === "boss" ? 16 : enemy.kind === "brute" ? 11 : 7;
+  const shake = enemy.kind === "boss" ? 18 : enemy.kind === "brute" || enemy.kind === "gunship" ? 13 : 9;
   state.shake = Math.max(state.shake, shake);
   const hqPix = hexToPixel(0, 0);
+  hqImpactBurst(state, enemy);
+  const hq = [...state.structures.values()].find((s) => s.kind === "hq");
+  if (hq) hq.flash = Math.max(hq.flash, enemy.kind === "boss" ? 0.72 : 0.52);
   state.floats.push({
     x: hqPix.x + (Math.random() - 0.5) * 18,
     y: hqPix.y - 22,
@@ -662,6 +804,53 @@ function leakHq(state: GameState, enemy: Enemy): void {
     life: 1.15,
     color: "#ff6b5a",
   });
+  if (!Array.isArray(state.sfx)) state.sfx = [];
+  if (enemy.kind === "boss" || enemy.kind === "brute" || enemy.kind === "gunship") state.sfx.push("boom");
+  hqDives.delete(enemy.id);
+}
+
+function beginHqDive(enemy: Enemy): void {
+  if (hqDives.has(enemy.id)) return;
+  hqDives.set(enemy.id, {
+    startDist: Math.max(HQ_IMPACT_R + 2, dist(enemy.x, enemy.y, 0, 0)),
+    seed: hash2(Math.round(enemy.x), Math.round(enemy.y), enemy.x * 13 + enemy.y * 7),
+  });
+}
+
+function tickHqDive(state: GameState, enemy: Enemy, dt: number): boolean {
+  const dive = hqDives.get(enemy.id);
+  if (!dive) {
+    beginHqDive(enemy);
+    return false;
+  }
+
+  const swarm = (dive.seed - 0.5) * 10;
+  const tx = Math.cos(dive.seed * Math.PI * 2) * 3.2 + swarm * 0.15;
+  const ty = Math.sin(dive.seed * Math.PI * 2) * 3.2;
+  const d = dist(enemy.x, enemy.y, tx, ty);
+  const step = enemy.speed * speedMul(enemy) * HQ_DIVE_SPEED * dt;
+  if (d <= HQ_IMPACT_R || d <= step || diveProgress(dive, enemy.x, enemy.y) >= 0.995) {
+    enemy.x = tx * 0.35;
+    enemy.y = ty * 0.35;
+    leakHq(state, enemy);
+    return true;
+  }
+  const inv = 1 / Math.max(0.001, d);
+  enemy.x += (tx - enemy.x) * inv * step;
+  enemy.y += (ty - enemy.y) * inv * step;
+  if (dist(enemy.x, enemy.y, 0, 0) <= HQ_IMPACT_R) {
+    leakHq(state, enemy);
+    return true;
+  }
+  return false;
+}
+
+function pruneHqDives(state: GameState): void {
+  if (hqDives.size === 0) return;
+  const live = new Set(state.enemies.map((e) => e.id));
+  for (const id of hqDives.keys()) {
+    if (!live.has(id)) hqDives.delete(id);
+  }
 }
 
 function decayEnemyFx(enemy: Enemy, dt: number): void {
@@ -692,6 +881,10 @@ function advanceEnemy(state: GameState, enemy: Enemy, dt: number): boolean {
   decayEnemyFx(enemy, dt);
   tickEnemyAbilities(state, enemy);
 
+  if (hqDives.has(enemy.id)) {
+    return tickHqDive(state, enemy, dt);
+  }
+
   let remain = enemy.speed * speedMul(enemy) * dt;
   while (remain > 0 && enemy.pathIndex < enemy.path.length) {
     const wp = enemy.path[enemy.pathIndex]!;
@@ -711,17 +904,16 @@ function advanceEnemy(state: GameState, enemy: Enemy, dt: number): boolean {
   }
 
   const last = enemy.path[enemy.path.length - 1];
-  const reachedHq =
-    enemy.pathIndex >= enemy.path.length ||
-    (last !== undefined &&
-      last.q === 0 &&
-      last.r === 0 &&
-      enemy.pathIndex >= enemy.path.length - 1 &&
-      dist(enemy.x, enemy.y, 0, 0) <= WAYPOINT_CLOSE);
+  const onHqApproach =
+    last !== undefined &&
+    last.q === 0 &&
+    last.r === 0 &&
+    (enemy.pathIndex >= enemy.path.length - 1 || enemy.pathIndex >= enemy.path.length) &&
+    dist(enemy.x, enemy.y, 0, 0) <= HQ_DIVE_START;
 
-  if (reachedHq && last && last.q === 0 && last.r === 0) {
-    leakHq(state, enemy);
-    return true;
+  if (onHqApproach) {
+    beginHqDive(enemy);
+    return tickHqDive(state, enemy, dt);
   }
   return false;
 }
@@ -809,6 +1001,8 @@ export function updateEnemies(state: GameState, dt: number): void {
     spawnEnemy(state, next.kind, next.portal);
   }
 
+  pruneHqDives(state);
+
   const survivors: Enemy[] = [];
   for (const enemy of state.enemies) {
     if (enemy.hp <= 0) continue;
@@ -816,6 +1010,7 @@ export function updateEnemies(state: GameState, dt: number): void {
     if (!leaked) survivors.push(enemy);
   }
   state.enemies = survivors;
+  pruneHqDives(state);
 
   if (state.hqHp <= 0) {
     state.phase = "defeat";

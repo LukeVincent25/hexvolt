@@ -647,11 +647,17 @@ export function createAudio(): AudioEngine {
 
   function playHqHit(): void {
     const t = now();
-    tone("sine", 64, 26, 0.34, 0.5, 0.004, t);
-    noiseSweep(0.22, 0.24, "lowpass", 700, 220, 0.7, t);
-    tone("square", 196, 72, 0.14, 0.12, 0.003, t);
-    tone("sawtooth", 110, 48, 0.18, 0.1, 0.004, t + 0.02);
-    noiseBurst(0.08, 0.14, "bandpass", 480, 1.4, t);
+    tone("sine", 52, 18, 0.48, 0.56, 0.004, t);
+    tone("triangle", 96, 28, 0.32, 0.22, 0.005, t);
+    noiseSweep(0.4, 0.34, "lowpass", 1500, 150, 0.65, t, 0.003);
+    noiseBurst(0.1, 0.28, "bandpass", 820, 1.05, t);
+    tone("square", 210, 64, 0.16, 0.14, 0.003, t);
+    tone("sawtooth", 128, 42, 0.2, 0.12, 0.003, t + 0.018);
+    noiseBurst(0.08, 0.24, "highpass", 3400, 0.7, t);
+    noiseSweep(0.16, 0.16, "bandpass", 2800, 700, 2.2, t + 0.02);
+    tone("square", 1980, 420, 0.09, 0.11, 0.002, t);
+    tone("sawtooth", 2460, 360, 0.11, 0.08, 0.002, t + 0.028);
+    tone("sine", 72, 24, 0.36, 0.2, 0.01, t + 0.04);
   }
 
   function playOverload(): void {
