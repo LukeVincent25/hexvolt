@@ -69,7 +69,9 @@ function disconnectAll(nodes: AudioNode[]): void {
   }
 }
 
-export function createAudio(): AudioEngine {
+export function createAudio(): AudioEngine & {
+  setHqDanger(ratio: number, active: boolean): void;
+} {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let noiseBuf: AudioBuffer | null = null;
@@ -90,6 +92,9 @@ export function createAudio(): AudioEngine {
   let humModAcc = 0;
   let unlockedOnce = false;
   let pendingChime = false;
+  let dangerOn = false;
+  let dangerRatio = 1;
+  let nextBeatAt = 0;
 
   const lastAt: Partial<Record<SfxName, number>> = {};
 
@@ -645,6 +650,41 @@ export function createAudio(): AudioEngine {
     tone("sine", 55, 32, 0.4, 0.18, 0.02, t + 0.7);
   }
 
+  function playHeartbeat(): void {
+    if (!ready() || isMuted) return;
+    const t = now();
+    const urgency = 1 - clamp01(dangerRatio / 0.2);
+    const peak = 0.11 + urgency * 0.05;
+    tone("sine", 54, 36, 0.1, peak, 0.007, t);
+    tone("triangle", 82, 44, 0.07, peak * 0.38, 0.005, t);
+    tone("sine", 46, 30, 0.12, peak * 0.72, 0.008, t + 0.15);
+    tone("sine", 28, 22, 0.16, peak * 0.28, 0.01, t + 0.02);
+  }
+
+  function tickDanger(): void {
+    if (!dangerOn || isMuted || !ready() || !ctx || ctx.state !== "running") return;
+    const t = now();
+    if (t < nextBeatAt) return;
+    playHeartbeat();
+    const urgency = 1 - clamp01(dangerRatio / 0.2);
+    nextBeatAt = t + (1.02 - urgency * 0.28);
+  }
+
+  function setHqDanger(ratio: number, active: boolean): void {
+    dangerRatio = clamp01(ratio);
+    const next = Boolean(active) && dangerRatio <= 0.2;
+    if (next === dangerOn) {
+      dangerOn = next;
+      return;
+    }
+    dangerOn = next;
+    if (!dangerOn) {
+      nextBeatAt = 0;
+      return;
+    }
+    nextBeatAt = ready() && ctx ? ctx.currentTime + 0.04 : 0;
+  }
+
   function playHqHit(): void {
     const t = now();
     tone("sine", 64, 26, 0.34, 0.5, 0.004, t);
@@ -809,6 +849,7 @@ export function createAudio(): AudioEngine {
   function setMuted(m: boolean): void {
     isMuted = m;
     applyMaster();
+    if (m) nextBeatAt = 0;
     if (!m && ready()) playUnlockChime();
   }
 
@@ -829,6 +870,7 @@ export function createAudio(): AudioEngine {
   }
 
   function tick(dt: number): void {
+    tickDanger();
     if (!ready() || !humStarted || !humOsc || !buzzOsc || !humNoiseFilter) return;
     const step = dt > 0 ? dt : 0;
     humTime += step;
@@ -858,6 +900,7 @@ export function createAudio(): AudioEngine {
     contextState,
     play,
     setHum,
+    setHqDanger,
     tick,
   };
 }

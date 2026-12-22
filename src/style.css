@@ -24,7 +24,8 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
-  --hud-h: 78px;
+  --hq-bar-h: 18px;
+  --hud-h: 98px;
   --dock-h: 52px;
   --strip-h: 72px;
   --build-h: 108px;
@@ -123,7 +124,7 @@ button:disabled {
 
 .hv-hud {
   position: absolute;
-  top: calc(var(--safe-t) + 4px);
+  top: calc(var(--safe-t) + var(--hq-bar-h) + 4px);
   left: calc(var(--safe-l) + 6px);
   right: calc(var(--safe-r) + 6px);
   height: auto;
@@ -2268,4 +2269,208 @@ button:active {
 .hv-root.is-placing .hv-inspect {
   opacity: 0;
   pointer-events: none;
+}
+
+/* Full-width top HQ health bar + low-HP danger */
+.hv-hq-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  opacity: 0;
+  --hq-danger: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 46%, rgba(90, 0, 16, calc(0.18 + var(--hq-danger) * 0.28)) 78%, rgba(48, 0, 10, calc(0.42 + var(--hq-danger) * 0.38)) 100%);
+  transition: opacity 180ms ease;
+}
+
+.hv-root.is-hq-danger .hv-hq-vignette {
+  opacity: calc(0.42 + var(--hq-danger) * 0.38);
+}
+
+.hv-root.is-hq-critical .hv-hq-vignette {
+  animation: hv-hq-breathe 0.92s ease-in-out infinite;
+}
+
+.hv-hqbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 29;
+  height: calc(var(--safe-t) + var(--hq-bar-h));
+  padding: var(--safe-t) 0 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 8, 14, 0.96), rgba(6, 10, 18, 0.88));
+  box-shadow: 0 1px 0 rgba(0, 240, 255, 0.18);
+}
+
+.hv-hqbar-track {
+  position: relative;
+  height: var(--hq-bar-h);
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 10px, transparent 10px 12px),
+    rgba(8, 12, 20, 0.94);
+}
+
+.hv-hqbar-trail,
+.hv-hqbar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  transform-origin: left center;
+}
+
+.hv-hqbar-trail {
+  background: linear-gradient(90deg, rgba(255, 236, 210, 0.55), rgba(255, 92, 122, 0.72));
+  transition: width 520ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.hv-hqbar-fill {
+  background: linear-gradient(90deg, #00c97a, #00ff9d 42%, #5dffe0 78%, #9af7ff);
+  box-shadow: 0 0 10px rgba(0, 255, 157, 0.45);
+  transition: width 160ms linear, background 220ms ease, box-shadow 220ms ease, filter 160ms ease;
+}
+
+.hv-hqbar.is-mid .hv-hqbar-fill {
+  background: linear-gradient(90deg, #d97706, #ffb800 48%, #ffe08a);
+  box-shadow: 0 0 10px rgba(255, 184, 0, 0.42);
+}
+
+.hv-hqbar.is-danger .hv-hqbar-fill,
+.hv-hqbar.is-critical .hv-hqbar-fill {
+  background: linear-gradient(90deg, #9f1239, #ff2a55 46%, #ff6b8a);
+  box-shadow: 0 0 14px rgba(255, 42, 85, 0.7);
+}
+
+.hv-hqbar.is-danger {
+  box-shadow: 0 0 16px rgba(255, 42, 85, 0.45), 0 1px 0 rgba(255, 42, 133, 0.55);
+}
+
+.hv-hqbar.is-critical {
+  animation: hv-hq-throb 0.92s ease-in-out infinite;
+}
+
+.hv-hqbar.is-hit .hv-hqbar-fill {
+  filter: brightness(1.85);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.7);
+}
+
+.hv-hqbar.is-hit {
+  animation: hv-hq-hit 180ms ease;
+}
+
+.hv-hqbar-scan {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 42, 85, 0.0) 0 2px, rgba(255, 80, 110, 0.22) 2px 3px),
+    linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+  background-size: 100% 100%, 28% 100%;
+  mix-blend-mode: screen;
+}
+
+.hv-hqbar.is-danger .hv-hqbar-scan,
+.hv-hqbar.is-critical .hv-hqbar-scan {
+  opacity: 1;
+  animation: hv-hq-scan 0.85s linear infinite, hv-hq-glitch 1.4s steps(2, end) infinite;
+}
+
+.hv-hqbar.is-critical .hv-hqbar-scan {
+  animation: hv-hq-scan 0.48s linear infinite, hv-hq-glitch 0.7s steps(2, end) infinite;
+}
+
+.hv-hqbar-meta {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f4fffb;
+  text-shadow: 0 1px 0 rgba(2, 8, 12, 0.85), 0 0 8px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.hv-hqbar.is-danger .hv-hqbar-meta,
+.hv-hqbar.is-critical .hv-hqbar-meta {
+  color: #fff1f4;
+  text-shadow: 0 0 8px rgba(80, 0, 16, 0.85);
+}
+
+.hv-hqbar-kicker {
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+}
+
+.hv-hqbar-hp {
+  font-variant-numeric: tabular-nums;
+}
+
+.hv-hqbar-warn {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: #ffe4ea;
+  animation: hv-hq-warn 0.7s ease-in-out infinite;
+}
+
+.hv-hqbar.is-critical .hv-hqbar-warn {
+  color: #fff;
+  animation: hv-hq-warn 0.42s ease-in-out infinite;
+}
+
+@keyframes hv-hq-throb {
+  0%, 100% {
+    filter: brightness(1);
+    box-shadow: 0 0 10px rgba(255, 42, 85, 0.4), 0 1px 0 rgba(255, 42, 133, 0.55);
+  }
+  18% {
+    filter: brightness(1.28);
+    box-shadow: 0 0 22px rgba(255, 42, 85, 0.85), 0 0 8px rgba(255, 80, 110, 0.7);
+  }
+  32% {
+    filter: brightness(1.05);
+  }
+  46% {
+    filter: brightness(1.22);
+    box-shadow: 0 0 18px rgba(255, 42, 85, 0.75);
+  }
+}
+
+@keyframes hv-hq-breathe {
+  0%, 100% { opacity: calc(0.5 + var(--hq-danger) * 0.28); }
+  50% { opacity: calc(0.78 + var(--hq-danger) * 0.22); }
+}
+
+@keyframes hv-hq-scan {
+  from { background-position: 0 0, -40% 0; }
+  to { background-position: 0 12px, 140% 0; }
+}
+
+@keyframes hv-hq-glitch {
+  0%, 86%, 100% { transform: none; clip-path: none; }
+  88% { transform: translateX(-1px); clip-path: inset(0 0 42% 0); }
+  92% { transform: translateX(1px); clip-path: inset(38% 0 0 0); }
+}
+
+@keyframes hv-hq-hit {
+  0% { filter: brightness(1.6); }
+  100% { filter: brightness(1); }
+}
+
+@keyframes hv-hq-warn {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
 }
