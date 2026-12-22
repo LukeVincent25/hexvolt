@@ -1,7 +1,11 @@
+import { bankIron } from "./economy";
 import { hexToPixel, pixelToHex, uid } from "./hex";
 import type { Enemy, EnemyKind, GameState, SalvageDrop, SalvageSize } from "./types";
 
-const HIT_R = 36;
+/** Brief fly-in before the visual absorb finishes. Iron is already banked. */
+export const SALVAGE_ABSORB_T = 0.48;
+
+const credited = new WeakSet<SalvageDrop>();
 
 function dropPlan(kind: EnemyKind): { size: SalvageSize; amounts: number[] } {
   if (kind === "boss") return { size: "shower", amounts: [22, 18, 16, 16, 14, 14, 12, 12, 10, 10] };
@@ -32,6 +36,26 @@ function burst(state: GameState, x: number, y: number, color: string, n: number)
   }
 }
 
+function showIronGain(state: GameState, drop: SalvageDrop): void {
+  state.floats.push({
+    x: drop.x,
+    y: drop.y - 8,
+    text: `+${drop.amount}`,
+    life: 1.25,
+    color: "#ffe7a8",
+    icon: "iron",
+  });
+  burst(state, drop.x, drop.y, "#f6d48a", drop.size === "shower" ? 14 : drop.size === "core" ? 10 : 7);
+  burst(state, drop.x, drop.y, "#f8fafc", 4);
+}
+
+function creditDrop(state: GameState, drop: SalvageDrop): void {
+  if (credited.has(drop)) return;
+  credited.add(drop);
+  bankIron(state, drop.amount);
+  showIronGain(state, drop);
+}
+
 export function spawnEnemySalvage(state: GameState, enemy: Enemy): void {
   if (!Array.isArray(state.drops)) state.drops = [];
   const plan = dropPlan(enemy.kind);
@@ -51,63 +75,44 @@ export function spawnEnemySalvage(state: GameState, enemy: Enemy): void {
       age: 0,
     };
     state.drops.push(drop);
+    creditDrop(state, drop);
   });
+  if (!Array.isArray(state.sfx)) state.sfx = [];
+  state.sfx.push("pickup");
 }
 
 export function tickSalvage(state: GameState, dt: number): void {
   if (!Array.isArray(state.drops)) state.drops = [];
-  for (const drop of state.drops) drop.age += dt;
-}
-
-export function hitSalvage(state: GameState, x: number, y: number, radius = HIT_R): SalvageDrop | null {
-  if (!Array.isArray(state.drops) || state.drops.length === 0) return null;
-  let best: SalvageDrop | null = null;
-  let bestD = radius;
+  const remain: SalvageDrop[] = [];
   for (const drop of state.drops) {
-    const d = Math.hypot(drop.x - x, drop.y - y);
-    if (d <= bestD) {
-      bestD = d;
-      best = drop;
-    }
+    drop.age += dt;
+    if (!credited.has(drop)) creditDrop(state, drop);
+    if (drop.age < SALVAGE_ABSORB_T) remain.push(drop);
   }
-  return best;
+  state.drops = remain;
 }
 
-export function salvageOnHex(state: GameState, q: number, r: number): SalvageDrop | null {
-  if (!Array.isArray(state.drops)) return null;
-  return state.drops.find((drop) => drop.q === q && drop.r === r) ?? null;
+/** Salvage auto-banks; drops are never tap targets. */
+export function hitSalvage(_state: GameState, _x: number, _y: number, _radius?: number): SalvageDrop | null {
+  return null;
+}
+
+/** Salvage auto-banks; hex taps never pick up iron. */
+export function salvageOnHex(_state: GameState, _q: number, _r: number): SalvageDrop | null {
+  return null;
 }
 
 export function collectSalvage(state: GameState, drop: SalvageDrop): void {
   const i = state.drops.findIndex((item) => item.id === drop.id);
   if (i < 0) return;
+  creditDrop(state, drop);
   state.drops.splice(i, 1);
-  state.iron += drop.amount;
-  state.floats.push({
-    x: drop.x,
-    y: drop.y - 8,
-    text: `+${drop.amount}`,
-    life: 1.25,
-    color: "#ffe7a8",
-    icon: "iron",
-  });
-  burst(state, drop.x, drop.y, "#f6d48a", drop.size === "shower" ? 14 : drop.size === "core" ? 10 : 7);
-  burst(state, drop.x, drop.y, "#f8fafc", 4);
-  if (!Array.isArray(state.sfx)) state.sfx = [];
-  state.sfx.push("pickup");
 }
 
 export function tryCollectSalvage(
-  state: GameState,
-  hex: { q: number; r: number },
-  world?: { x: number; y: number },
+  _state: GameState,
+  _hex: { q: number; r: number },
+  _world?: { x: number; y: number },
 ): boolean {
-  const center = hexToPixel(hex.q, hex.r);
-  const drop =
-    (world ? hitSalvage(state, world.x, world.y, HIT_R) : null) ??
-    hitSalvage(state, center.x, center.y, 22) ??
-    salvageOnHex(state, hex.q, hex.r);
-  if (!drop) return false;
-  collectSalvage(state, drop);
-  return true;
+  return false;
 }

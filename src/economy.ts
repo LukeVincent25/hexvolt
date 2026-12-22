@@ -124,9 +124,17 @@ function extractRate(kind: ResourceKind): number {
   return RARE_RATE;
 }
 
+/** Credit iron straight into the player's bank. Used by auto-salvage and other payouts. */
+export function bankIron(state: GameState, amount: number): number {
+  const n = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+  if (n <= 0) return 0;
+  state.iron += n;
+  return n;
+}
+
 function depositPacket(state: GameState, packet: Packet): void {
   const value = Math.max(1, packet.value ?? 1);
-  if (packet.kind === "iron") state.iron += value;
+  if (packet.kind === "iron") bankIron(state, value);
   else if (packet.kind === "crystal") state.crystal += value;
   else state.rare += value;
 
