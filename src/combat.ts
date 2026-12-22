@@ -7,7 +7,8 @@
  */
 import { effectiveDamage, effectiveRange, getDef } from "./buildings";
 import { addHqCharge, HQ_BOSS_BOUNTY_KJ } from "./hqProgress";
-import { flightHeight, groundHeight } from "./flight";
+import { diveFlightHeight, flightHeight, groundHeight } from "./flight";
+import { hqDiveAmountLive } from "./enemies";
 import { muzzleWorld } from "./muzzle";
 import { spawnEnemySalvage } from "./salvage";
 import { dist, hexKey, hexToPixel, pixelToHex, uid } from "./hex";
@@ -41,8 +42,18 @@ function tileElevation(state: GameState, x: number, y: number): number | undefin
   return state.tiles.get(hexKey(hex.q, hex.r))?.elevation;
 }
 
+function hqElevation(state: GameState): number | undefined {
+  return state.tiles.get(hexKey(0, 0))?.elevation;
+}
+
 function enemyFlightY(state: GameState, enemy: Enemy): number {
-  return flightHeight(tileElevation(state, enemy.x, enemy.y), state.time, enemy.x * 0.05);
+  return diveFlightHeight(
+    tileElevation(state, enemy.x, enemy.y),
+    state.time,
+    enemy.x * 0.05,
+    hqDiveAmountLive(enemy),
+    hqElevation(state),
+  );
 }
 
 function flightAt(state: GameState, x: number, y: number): number {

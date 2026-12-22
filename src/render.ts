@@ -13,7 +13,8 @@ import {
   terrainFacts,
 } from "./terrain";
 import { isExplored, isRevealed } from "./vision";
-import { FLIGHT_CLEARANCE, flightHeight, groundHeight } from "./flight";
+import { FLIGHT_CLEARANCE, diveFlightHeight, flightHeight, groundHeight, hqImpactHeight } from "./flight";
+import { hqDiveAmountLive } from "./enemies";
 import { bindMuzzleReader } from "./muzzle";
 import { showsPowerBar } from "./powerHud";
 import {
@@ -381,7 +382,21 @@ function syncStructures(state: GameState): void {
       pitch,
       unpowered: def.isLoad && !s.powered,
     });
-    if (s.kind === "hq") applyHqCharge(obj, chargeFill(state), state.time);
+    if (s.kind === "hq") {
+      applyHqCharge(obj, chargeFill(state), state.time);
+      if (s.flash > 0.12) {
+        const punch = Math.min(1, (s.flash - 0.12) / 0.5);
+        obj.scale.multiplyScalar(1 + punch * 0.08);
+        obj.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (mat && "emissiveIntensity" in mat) {
+            mat.emissiveIntensity = Math.max(mat.emissiveIntensity ?? 0.4, 0.7 + punch * 2.4);
+          }
+        });
+      }
+    }
     if ((s.empT ?? 0) > 0) {
       obj.traverse((child) => {
         const mesh = child as THREE.Mesh;
@@ -411,6 +426,15 @@ function flightYAt(state: GameState, x: number, y: number, time: number, seed = 
   const hex = pixelToHex(x, y);
   const tile = state.tiles.get(hexKey(hex.q, hex.r));
   return flightHeight(tile?.elevation, time, seed);
+}
+
+function enemyFlyY(state: GameState, enemy: { id: string; x: number; y: number }): number {
+  const hex = pixelToHex(enemy.x, enemy.y);
+  const tile = state.tiles.get(hexKey(hex.q, hex.r));
+  const hq = state.tiles.get(hexKey(0, 0));
+  const live = state.enemies.find((e) => e.id === enemy.id);
+  const dive = live ? hqDiveAmountLive(live) : 0;
+  return diveFlightHeight(tile?.elevation, state.time, enemy.x * 0.05, dive, hq?.elevation);
 }
 
 function readMuzzlePose(id: string): { x: number; y: number; z: number } | null {
@@ -455,9 +479,9 @@ function turretPitch(state: GameState, s: { id: string; q: number; r: number; ki
     best = enemy;
   }
   if (!best) return 0.1;
-  const dest = flightYAt(state, best.x, best.y, state.time, best.x * 0.05);
+  const dest = enemyFlyY(state, best);
   const horiz = Math.max(14, bestD);
-  return Math.max(0.05, Math.min(0.72, Math.atan2(dest - muzzleY, horiz)));
+  return Math.max(-0.62, Math.min(0.78, Math.atan2(dest - muzzleY, horiz)));
 }
 
 function makeFlightKit(kind: string): THREE.Group {
@@ -513,16 +537,25 @@ function syncEnemies(state: GameState): void {
       enemyMeshes.set(e.id, wrap);
     }
     const ground = groundYAt(state, e.x, e.y);
-    const fly = flightYAt(state, e.x, e.y, state.time, e.x * 0.05);
+    const dive = hqDiveAmountLive(e);
+    const fly = enemyFlyY(state, e);
     wrap.position.set(e.x, fly, e.y);
     const fogHex = pixelToHex(e.x, e.y);
     const fogTile = state.tiles.get(hexKey(fogHex.q, fogHex.r));
     wrap.visible = isRevealed(fogTile);
     const model = wrap.getObjectByName("enemyModel");
-    if (model && e.pathIndex < e.path.length) {
-      const wp = e.path[e.pathIndex]!;
-      const dest = hexToPixel(wp.q, wp.r);
-      model.rotation.y = Math.atan2(dest.x - e.x, dest.y - e.y);
+    if (model) {
+      if (dive > 0.02) {
+        model.rotation.y = Math.atan2(-e.x, -e.y);
+        model.rotation.x = dive * 0.72;
+      } else {
+        model.rotation.x = 0;
+        if (e.pathIndex < e.path.length) {
+          const wp = e.path[e.pathIndex]!;
+          const dest = hexToPixel(wp.q, wp.r);
+          model.rotation.y = Math.atan2(dest.x - e.x, dest.y - e.y);
+        }
+      }
     }
     wrap.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -538,8 +571,16 @@ function syncEnemies(state: GameState): void {
     const ring = wrap.getObjectByName("flightRing");
     const drop = wrap.getObjectByName("flightDrop");
     const localGround = ground - fly;
-    if (shadow) shadow.position.y = localGround + 0.35;
-    if (ring) ring.position.y = localGround + 0.55;
+    if (shadow) {
+      shadow.position.y = localGround + 0.35;
+      const shadowMat = (shadow as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      shadowMat.opacity = 0.52 * (1 - dive * 0.55);
+    }
+    if (ring) {
+      ring.position.y = localGround + 0.55;
+      const ringMat = (ring as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      ringMat.opacity = 0.55 * (1 - dive * 0.7);
+    }
     if (drop) {
       const geo = (drop as THREE.Line).geometry;
       geo.setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, localGround + 0.4, 0)]);
@@ -895,6 +936,33 @@ function syncFx(state: GameState): void {
     muzzle.getWorldPosition(wp);
     flash.position.copy(wp);
     fxGroup.add(flash);
+  }
+  const hqStruct = [...state.structures.values()].find((s) => s.kind === "hq");
+  if (hqStruct && hqStruct.flash > 0.14) {
+    const hqTile = state.tiles.get(hexKey(0, 0));
+    const hqPix = hexToPixel(0, 0);
+    const impactH = hqImpactHeight(hqTile?.elevation);
+    const punch = Math.min(1, hqStruct.flash / 0.52);
+    const blast = new THREE.PointLight(0xffb347, 4.8 * punch, 78);
+    blast.position.set(hqPix.x, impactH + 6, hqPix.y);
+    fxGroup.add(blast);
+    const arc = new THREE.PointLight(0x7af0ff, 3.2 * punch, 62);
+    arc.position.set(hqPix.x, impactH + 10, hqPix.y);
+    fxGroup.add(arc);
+    const shock = new THREE.Mesh(
+      new THREE.RingGeometry(10 + (1 - punch) * 18, 13 + (1 - punch) * 22, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe7a8,
+        transparent: true,
+        opacity: 0.72 * punch,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    shock.rotation.x = -Math.PI / 2;
+    shock.position.set(hqPix.x, impactH + 1.2, hqPix.y);
+    fxGroup.add(shock);
   }
   for (const pr of state.projectiles) {
     const color = new THREE.Color(pr.color);
