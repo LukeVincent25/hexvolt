@@ -226,6 +226,12 @@ interface UiRefs {
   statTipTitle: HTMLElement;
   statTipBody: HTMLElement;
   statTipClose: HTMLButtonElement;
+  hqBar: HTMLElement;
+  hqTrail: HTMLElement;
+  hqFill: HTMLElement;
+  hqHp: HTMLElement;
+  hqWarn: HTMLElement;
+  hqVignette: HTMLElement;
 }
 
 let handlers: UiHandlers | null = null;
@@ -250,6 +256,13 @@ let infoOpen:
   null;
 let lastHud = { hp: "", iron: "", crystal: "", rare: "", grid: "", wave: "" };
 const liveStat = new WeakMap<HTMLElement, StatSquare>();
+let lastHqHp = -1;
+let hqTrailPct = 100;
+let hqHitTimer = 0;
+
+const HQ_DANGER_RATIO = 0.35;
+const HQ_CRITICAL_RATIO = 0.2;
+const HQ_MID_RATIO = 0.55;
 
 function biomeLabel(b: Biome): string {
   if (b === "plains") return "Plains";
@@ -822,6 +835,63 @@ function bindEnvHold(host: HTMLElement): void {
   });
 }
 
+function hqTone(ratio: number): "ok" | "mid" | "danger" | "critical" {
+  if (ratio <= HQ_CRITICAL_RATIO) return "critical";
+  if (ratio <= HQ_DANGER_RATIO) return "danger";
+  if (ratio <= HQ_MID_RATIO) return "mid";
+  return "ok";
+}
+
+function syncHqBar(state: GameState): void {
+  if (!refs) return;
+  const maxHp = Math.max(1, state.hqMaxHp);
+  const hp = Math.max(0, state.hqHp);
+  const ratio = hp / maxHp;
+  const pct = Math.max(0, Math.min(100, ratio * 100));
+  const tone = hqTone(ratio);
+  const ended = state.phase === "victory" || state.phase === "defeat";
+  const danger = !ended && (tone === "danger" || tone === "critical");
+  const critical = !ended && tone === "critical";
+
+  refs.hqFill.style.width = `${pct}%`;
+  refs.hqBar.setAttribute("aria-valuenow", String(Math.ceil(hp)));
+  refs.hqBar.setAttribute("aria-valuemax", String(Math.ceil(maxHp)));
+  refs.hqBar.dataset.tone = tone;
+  setText(refs.hqHp, `${Math.ceil(hp)}`);
+  setClass(refs.hqBar, "is-ok", tone === "ok");
+  setClass(refs.hqBar, "is-mid", tone === "mid");
+  setClass(refs.hqBar, "is-danger", danger);
+  setClass(refs.hqBar, "is-critical", critical);
+  setClass(refs.root, "is-hq-danger", danger);
+  setClass(refs.root, "is-hq-critical", critical);
+  refs.hqWarn.hidden = !danger;
+  setText(refs.hqWarn, critical ? "CRITICAL" : "WARNING");
+  const dangerAmt = ended ? 0 : Math.max(0, (HQ_DANGER_RATIO - ratio) / HQ_DANGER_RATIO);
+  refs.hqVignette.style.setProperty("--hq-danger", dangerAmt.toFixed(3));
+
+  if (lastHqHp >= 0 && hp < lastHqHp - 0.04) {
+    const prevPct = Math.max(pct, Math.min(100, (lastHqHp / maxHp) * 100), hqTrailPct);
+    refs.hqTrail.style.transition = "none";
+    refs.hqTrail.style.width = `${prevPct}%`;
+    void refs.hqTrail.offsetWidth;
+    refs.hqTrail.style.transition = "";
+    refs.hqBar.classList.remove("is-hit");
+    void refs.hqBar.offsetWidth;
+    refs.hqBar.classList.add("is-hit");
+    window.clearTimeout(hqHitTimer);
+    hqHitTimer = window.setTimeout(() => {
+      if (!refs) return;
+      refs.hqTrail.style.width = `${pct}%`;
+      refs.hqBar.classList.remove("is-hit");
+    }, 80);
+    hqTrailPct = pct;
+  } else if (lastHqHp < 0 || hp >= lastHqHp - 0.04) {
+    refs.hqTrail.style.width = `${pct}%`;
+    hqTrailPct = pct;
+  }
+  lastHqHp = hp;
+}
+
 function fillHpBar(hp: number, maxHp: number): void {
   if (!refs) return;
   const pct = Math.round(Math.max(0, Math.min(1, hp / Math.max(1, maxHp))) * 100);
@@ -1261,8 +1331,34 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   drawerOpen = false;
   menuOpen = false;
   buildCategory = "generators";
+  lastHqHp = -1;
+  hqTrailPct = 100;
+  window.clearTimeout(hqHitTimer);
 
   const wrap = el("div", "hv-root");
+
+  const hqVignette = el("div", "hv-hq-vignette");
+  hqVignette.setAttribute("aria-hidden", "true");
+
+  const hqBar = el("div", "hv-hqbar");
+  hqBar.setAttribute("role", "meter");
+  hqBar.setAttribute("aria-label", "HQ health");
+  hqBar.setAttribute("aria-valuemin", "0");
+  hqBar.setAttribute("aria-valuemax", "140");
+  hqBar.setAttribute("aria-valuenow", "140");
+  hqBar.dataset.tone = "ok";
+  const hqTrack = el("div", "hv-hqbar-track");
+  const hqTrail = el("div", "hv-hqbar-trail");
+  const hqFill = el("div", "hv-hqbar-fill");
+  const hqScan = el("div", "hv-hqbar-scan");
+  const hqMeta = el("div", "hv-hqbar-meta");
+  const hqKicker = el("span", "hv-hqbar-kicker", "HQ");
+  const hqHp = el("span", "hv-hqbar-hp", "140");
+  const hqWarn = el("span", "hv-hqbar-warn", "WARNING");
+  hqWarn.hidden = true;
+  hqMeta.append(hqKicker, hqHp, hqWarn);
+  hqTrack.append(hqTrail, hqFill, hqScan, hqMeta);
+  hqBar.append(hqTrack);
 
   const hud = el("header", "hv-hud hv-glass");
   const stats = el("div", "hv-stats-inline");
@@ -1710,7 +1806,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   unlockCard.append(unlockKicker, unlockTitle, unlockList, unlockBtn);
   unlock.append(unlockCard);
 
-  wrap.append(hud, menu, zoom, toast, floats, inspect, confirm, intel, bossBar, build, linkPrompt, dock, info, statTip, unlock, onboard, end);
+  wrap.append(hqVignette, hqBar, hud, menu, zoom, toast, floats, inspect, confirm, intel, bossBar, build, linkPrompt, dock, info, statTip, unlock, onboard, end);
   root.append(wrap);
 
   refs = {
@@ -1818,6 +1914,12 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
     statTipTitle,
     statTipBody,
     statTipClose,
+    hqBar,
+    hqTrail,
+    hqFill,
+    hqHp,
+    hqWarn,
+    hqVignette,
   };
 
   setMutedUi(muted);
@@ -1857,6 +1959,7 @@ export function sync(state: GameState, cam: Camera): void {
   if (!refs) return;
   liveState = state;
 
+  syncHqBar(state);
   flashText(refs.hpText, `♥ ${Math.ceil(state.hqHp)}`, "hp");
   syncCurrency(refs.iron, Math.floor(state.iron), "iron");
   syncCurrency(refs.crystal, Math.floor(state.crystal), "crystal");
