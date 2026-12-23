@@ -32,12 +32,27 @@ import { defaultCamera, pickHex, pickPipe, pickWire, render, resizeCanvas, scree
 import { hitSalvage, salvageOnHex } from "./salvage";
 import type { GameState, Mode, StructureKind } from "./types";
 import { connectPipe, expandHex, placeStructure, upgradeStructure } from "./economy";
+import { isBeltKind } from "./conveyors";
 import { addHqCharge, forceHqTier, kindUnlocked, wireUnlocked } from "./hqProgress";
 import { tryFireSpecial } from "./combat";
 import { spawnEnemy } from "./enemies";
 import type { EnemyKind } from "./types";
 import { connectWire, solveGrid } from "./power";
-import { collapseChrome, mount, openPlacedInfo, openTerrainInfo, readingOverlayOpen, setMutedUi, showToast, sync } from "./ui";
+import { latestSave, loadSave, writeSave, type SaveSlot } from "./save";
+import {
+  beginOnboarding,
+  collapseChrome,
+  hideStartMenu,
+  mount,
+  openPlacedInfo,
+  openTerrainInfo,
+  readingOverlayOpen,
+  setMutedUi,
+  showStartMenu,
+  showToast,
+  startMenuOpen,
+  sync,
+} from "./ui";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const uiRoot = document.querySelector<HTMLElement>("#ui")!;
@@ -49,6 +64,41 @@ const audio = createAudio();
 let last = performance.now();
 let brownoutLatch = false;
 let overloadLatch = false;
+let runActive = false;
+let lastAutosave = 0;
+
+function resetCamera(): void {
+  cam.x = 0;
+  cam.y = 0;
+  cam.zoom = 0.78;
+  cam.zoomTarget = 0.78;
+}
+
+function beginRun(next: GameState, camera?: { x: number; y: number; zoom: number }): void {
+  state = next;
+  if (camera) {
+    cam.x = camera.x;
+    cam.y = camera.y;
+    cam.zoom = camera.zoom;
+    cam.zoomTarget = camera.zoom;
+  } else {
+    resetCamera();
+  }
+  runActive = true;
+  hideStartMenu();
+  collapseChrome();
+  clearSelection(state);
+}
+
+function autosave(): void {
+  if (!runActive) return;
+  writeSave("auto", state, cam);
+  lastAutosave = performance.now();
+}
+
+function asSlot(slot: string): SaveSlot | null {
+  return slot === "auto" || slot === "1" || slot === "2" || slot === "3" ? slot : null;
+}
 
 function boot(): void {
   resizeCanvas(canvas);
@@ -67,17 +117,72 @@ function boot(): void {
       state.mode = "build";
       state.buildKind = kind;
       state.pendingBuildHex = null;
+      state.beltEdit = null;
       collapseChrome();
     },
     onNewMap: () => {
       audio.play("tap");
-      state = createGame();
-      cam.x = 0;
-      cam.y = 0;
+      beginRun(createGame());
+      beginOnboarding();
     },
     onRetry: () => {
       audio.play("tap");
-      state = createGame(state.seed);
+      beginRun(createGame(state.seed));
+    },
+    onNewGame: () => {
+      audio.play("tap");
+      beginRun(createGame());
+      beginOnboarding();
+    },
+    onContinue: () => {
+      const latest = latestSave();
+      if (!latest) {
+        audio.play("deny");
+        return;
+      }
+      const loaded = loadSave(latest.slot);
+      if (!loaded) {
+        audio.play("deny");
+        showToast("Save could not be loaded");
+        return;
+      }
+      audio.play("tap");
+      beginRun(loaded.state, loaded.cam);
+    },
+    onLoadSlot: (slot) => {
+      const id = asSlot(slot);
+      const loaded = id ? loadSave(id) : null;
+      if (!loaded) {
+        audio.play("deny");
+        showToast("That slot is empty");
+        return;
+      }
+      audio.play("tap");
+      beginRun(loaded.state, loaded.cam);
+    },
+    onSaveSlot: (slot) => {
+      const id = asSlot(slot);
+      if (!id || !runActive) {
+        audio.play("deny");
+        return;
+      }
+      const meta = writeSave(id, state, cam);
+      if (!meta) {
+        audio.play("deny");
+        showToast("Could not save");
+        return;
+      }
+      if (id !== "auto") writeSave("auto", state, cam);
+      audio.play("tap");
+      showToast(id === "auto" ? "Autosaved" : `Saved to slot ${id}`);
+      hideStartMenu();
+    },
+    onMainMenu: () => {
+      audio.play("tap");
+      autosave();
+      runActive = false;
+      collapseChrome();
+      showStartMenu();
     },
     onMute: () => {
       audio.unlock();
@@ -149,12 +254,7 @@ function boot(): void {
       const msg = confirmBuild(state);
       if (msg) {
         showToast(msg);
-        audio.play(msg.includes("online") ? "place" : "deny");
-      }
-      if (msg?.includes("online")) {
-        collapseChrome();
-        const placed = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
-        if (!placed || (placed.kind !== "conveyor" && placed.kind !== "merger")) clearSelection(state);
+        audio.play(msg.includes("placed") ? "place" : "deny");
       }
     },
     onCancelBuild: () => {
@@ -270,8 +370,11 @@ function boot(): void {
     onTapHex: (hex, world, wireHit, pipeHit) => {
       const salvageHit =
         (world ? hitSalvage(state, world.x, world.y) : null) ?? salvageOnHex(state, hex.q, hex.r);
+      const selected = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
+      const configuringBelt = Boolean(selected && isBeltKind(selected.kind));
       if (
         !salvageHit &&
+        !configuringBelt &&
         state.mode === "inspect" &&
         !state.selectedWireId &&
         !state.selectedPipeId &&
@@ -296,9 +399,10 @@ function boot(): void {
       } else if (msg?.includes("reversed")) audio.play("chirp");
       else if (state.wires.length > beforeWires || state.pipes.length > beforePipes) audio.play("wire");
       else if (state.pipes.length > beforePipes) audio.play("wire");
-      else if (msg && /need|cannot|Tap|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor/i.test(msg)) {
+      else if (msg && /need|cannot|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor|must face|already/i.test(msg)) {
         audio.play("deny");
-      } else if (msg && /online|claimed/i.test(msg)) audio.play(msg.includes("claimed") ? "claim" : "place");
+      } else if (msg && /online|claimed|placed/i.test(msg)) audio.play(msg.includes("claimed") ? "claim" : "place");
+      else if (msg && /Input|Output|side|reset/i.test(msg)) audio.play("chirp");
       else audio.play("tap");
     },
     onRerouteWire: (wireId, end, targetId) => {
@@ -327,6 +431,10 @@ function boot(): void {
 
   window.addEventListener("resize", () => resizeCanvas(canvas));
   window.addEventListener("orientationchange", () => setTimeout(() => resizeCanvas(canvas), 80));
+  window.addEventListener("pagehide", () => autosave());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") autosave();
+  });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => undefined);
@@ -357,7 +465,8 @@ function frame(now: number): void {
   const prevKills = state.kills;
   const prevProj = state.projectiles.length;
   const readingPause = state.phase === "prep" && readingOverlayOpen() && state.pendingUnlocks.length === 0;
-  if (!readingPause) tick(state, dt);
+  if (runActive && !startMenuOpen() && !readingPause) tick(state, dt);
+  if (runActive && !startMenuOpen() && performance.now() - lastAutosave > 8000) autosave();
   if (Array.isArray(state.sfx) && state.sfx.length) {
     for (const name of state.sfx) audio.play(name as Parameters<typeof audio.play>[0]);
     state.sfx.length = 0;
@@ -444,11 +553,7 @@ window.__hexvolt = {
   getState: () => state,
   getCam: () => cam,
   newMap: (seed?: number) => {
-    state = createGame(seed);
-    cam.x = 0;
-    cam.y = 0;
-    cam.zoom = 0.78;
-    cam.zoomTarget = 0.78;
+    beginRun(createGame(seed));
   },
   setZoom: (z: number) => {
     cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));

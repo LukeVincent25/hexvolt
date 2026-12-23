@@ -4,7 +4,8 @@ import { canPlace, effectiveRange, fusionClearanceBlocked, getDef, inFusionClear
 import { canPipe, isPipeEndpoint } from "./economy";
 import { isClaimable } from "./game";
 import { canWire } from "./power";
-import { HEX_DIRS, hexCorners, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, PIPE_EDGE_LATERAL, pixelToHex } from "./hex";
+import { HEX_DIRS, hexCorners, hexEdgeIndex, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, PIPE_EDGE_LATERAL, pixelToHex } from "./hex";
+import { isBeltKind } from "./conveyors";
 import {
   generatorScore,
   isGeneratorKind,
@@ -1638,6 +1639,7 @@ function syncOverlay(state: GameState): void {
   overlayLive.add("territory");
   territoryObj.visible = true;
   addSelectedPowerFx(state);
+  addBeltSideGlow(state);
 
   const pulse = 0.45 + Math.sin(state.time * 4.2) * 0.35;
   const showClaims = true;
@@ -1805,7 +1807,7 @@ function syncOverlay(state: GameState): void {
   addSolarBeams(state);
   addClearancePreview(state);
 
-  const pending = state.pendingBuildHex;
+  const pending = state.pendingBuildHex ?? state.hoverHex;
   if (state.mode === "build" && state.buildKind && pending) {
     const tile = state.tiles.get(hexKey(pending.q, pending.r));
     const ok = tile && tile.visible && canPlace(state, state.buildKind, pending) === null;
@@ -1862,6 +1864,52 @@ function syncOverlay(state: GameState): void {
     ghostKey = "";
   }
   endOverlay();
+}
+
+function addBeltSideGlow(state: GameState): void {
+  if (state.mode !== "inspect" || !state.selectedStructureId) return;
+  const belt = state.structures.get(state.selectedStructureId);
+  if (!belt || !isBeltKind(belt.kind)) return;
+  const tile = state.tiles.get(hexKey(belt.q, belt.r));
+  if (!tile) return;
+  const p = hexToPixel(belt.q, belt.r);
+  const y = tile.elevation * 26 + 5.2;
+  const corners = hexCorners(p.x, p.y, HEX_SIZE * 1.06);
+  const pulse = 0.62 + Math.sin(state.time * 6.2) * 0.32;
+  for (let dir = 0; dir < 6; dir++) {
+    const edge = hexEdgeIndex(dir);
+    const a = corners[edge]!;
+    const b = corners[(edge + 1) % 6]!;
+    const mx = (a.x + b.x) / 2;
+    const mz = (a.y + b.y) / 2;
+    const dx = b.x - a.x;
+    const dz = b.y - a.y;
+    const len = Math.hypot(dx, dz) || 1;
+    const input = belt.beltIn === dir || belt.beltIn2 === dir;
+    const output = belt.beltOut === dir;
+    const color = input ? 0x34d399 : output ? 0xfbbf24 : 0x7af0ff;
+    const bar = cachedObject(`belt-side:${belt.id}:${dir}`, () => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 1.6, 1),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.96,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      mesh.renderOrder = 8;
+      return mesh;
+    }) as THREE.Mesh;
+    const mat = bar.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = input || output ? 0.98 : 0.55 + pulse * 0.42;
+    bar.position.set(mx, y, mz);
+    bar.rotation.set(0, Math.atan2(dx, dz), 0);
+    bar.scale.set(input || output ? 4.2 : 3.4, 1.15 + pulse * 0.25, len * 0.98);
+  }
 }
 
 function addSolarBeams(state: GameState): void {
@@ -2025,7 +2073,7 @@ export function worldToScreen(
 
 export function collectOverlays(canvas: HTMLCanvasElement, state: GameState, _cam: Camera): OverlayBadge[] {
   const out: OverlayBadge[] = [];
-  const target = state.pendingBuildHex;
+  const target = state.pendingBuildHex ?? state.hoverHex;
   if (state.mode === "build" && state.buildKind && target) {
     const tile = state.tiles.get(hexKey(target.q, target.r));
     if (tile && isRevealed(tile) && canPlace(state, state.buildKind, target) === null) {

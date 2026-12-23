@@ -1,4 +1,4 @@
-import { branchChoices, getDef, needsBranch, sellValue, upgradeCost } from "./buildings";
+import { branchChoices, canPlace, getDef, needsBranch, sellValue, upgradeCost } from "./buildings";
 import {
   HQ_TIER_ROMAN,
   UNLOCK_CARDS,
@@ -9,7 +9,7 @@ import {
   structureUpgradeNeed,
   wireUnlocked,
 } from "./hqProgress";
-import { beltPortLabel, isBeltKind } from "./conveyors";
+import { beltConfigHint, isBeltKind } from "./conveyors";
 import { storeCapacity, wattDelta } from "./upgrades";
 import { buildInfoCard, enemyInfoCard, pipeInfoCard, placedInfoCard, terrainInfoCard, wireInfoCard, type InfoCardModel } from "./infoCards";
 import { CURRENCY_SVG, costBits, currencyIcon, payNode } from "./currency";
@@ -22,6 +22,7 @@ import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPo
 import type { UiHandlers } from "./contracts";
 import { claimCost, extractorLinked } from "./economy";
 import { buildLocked, isClaimable } from "./game";
+import { latestSave, listSaves, saveLabel, SAVE_SLOTS, type SaveSlot } from "./save";
 import { formatWatts, hexKey, hexToPixel, pixelToHex } from "./hex";
 import { BUILD_ICONS } from "./icons";
 import { collectOverlays, worldToScreen } from "./render";
@@ -244,6 +245,11 @@ let refs: UiRefs | null = null;
 let liveState: GameState | null = null;
 let muted = false;
 let onboardStep = 0;
+let startView: "title" | "load" | "save" | null = "title";
+let startRoot: HTMLElement | null = null;
+let startTitle: HTMLElement | null = null;
+let startSlots: HTMLElement | null = null;
+let continueBtn: HTMLButtonElement | null = null;
 let toastTimer = 0;
 let lastToast = "";
 let drawerOpen = false;
@@ -1108,15 +1114,12 @@ function fillInspect(state: GameState): void {
   const needsPipe = Boolean(extractor && !extractorLinked(state, extractor.id));
   refs.pipeHqBtn.hidden = !needsPipe;
   const belt = structure && isBeltKind(structure.kind) ? structure : undefined;
-  refs.beltInBtn.hidden = !belt;
-  refs.beltOutBtn.hidden = !belt;
-  refs.beltIn2Btn.hidden = !belt || belt.kind !== "merger";
+  refs.beltInBtn.hidden = true;
+  refs.beltOutBtn.hidden = true;
+  refs.beltIn2Btn.hidden = true;
   refs.inspectLine.hidden = true;
   if (belt) {
-    refs.beltInBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in" ? "Tap input hex" : "Set Input"));
-    refs.beltIn2Btn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in2" ? "Tap 2nd input" : "Set Input 2"));
-    refs.beltOutBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "out" ? "Tap output hex" : "Set Output"));
-    setText(refs.inspectLine, beltPortLabel(belt));
+    setText(refs.inspectLine, beltConfigHint(belt));
     refs.inspectLine.hidden = false;
   } else if (needsPipe) {
     setText(refs.inspectLine, "Lay conveyors to HQ");
@@ -1419,13 +1422,25 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
     handlers?.onNewMap();
     setMenuOpen(false);
   });
+  const saveBtn = btn("hv-menu-item", "Save");
+  saveBtn.append(el("span", undefined, "Save"));
+  const menuHomeBtn = btn("hv-menu-item", "Main Menu");
+  menuHomeBtn.append(el("span", undefined, "Main Menu"));
+  saveBtn.addEventListener("click", () => {
+    setMenuOpen(false);
+    openSaveView("save");
+  });
+  menuHomeBtn.addEventListener("click", () => {
+    setMenuOpen(false);
+    handlers?.onMainMenu?.();
+  });
   muteBtn.addEventListener("click", () => handlers?.onMute());
   speedBtn.addEventListener("click", () => handlers?.onSpeed?.());
   menuBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     setMenuOpen(!menuOpen);
   });
-  menu.append(newBtn, muteBtn, speedBtn);
+  menu.append(newBtn, saveBtn, menuHomeBtn, muteBtn, speedBtn);
   hud.append(stats, menuBtn);
 
   const zoom = el("div", "hv-zoom");
@@ -1776,8 +1791,37 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const retry = btn("hv-btn hv-btn-cyan", "Retry");
   retry.append(document.createTextNode("Retry"));
   retry.addEventListener("click", () => handlers?.onRetry());
-  endCard.append(endTitle, endStats, retry);
+  const endNew = btn("hv-btn", "New Game");
+  endNew.append(document.createTextNode("New Game"));
+  endNew.addEventListener("click", () => handlers?.onNewGame?.());
+  const endMenu = btn("hv-btn", "Main Menu");
+  endMenu.append(document.createTextNode("Main Menu"));
+  endMenu.addEventListener("click", () => handlers?.onMainMenu?.());
+  const endActions = el("div", "hv-card-actions hv-end-actions");
+  endActions.append(retry, endNew, endMenu);
+  endCard.append(endTitle, endStats, endActions);
   end.append(endCard);
+
+  const start = el("div", "hv-start");
+  const startCard = el("div", "hv-card hv-glass hv-start-card");
+  const startKicker = el("div", "hv-step", "HEXVOLT");
+  const startHeading = el("h2", undefined, "Hold the grid");
+  const startBody = el("p", undefined, "Claim hexes, power the guns, and survive every wave.");
+  continueBtn = btn("hv-btn hv-btn-cyan", "Continue");
+  continueBtn.append(document.createTextNode("Continue"));
+  const newGameBtn = btn("hv-btn hv-btn-cyan", "New Game");
+  newGameBtn.append(document.createTextNode("New Game"));
+  const loadBtn = btn("hv-btn", "Load Game");
+  loadBtn.append(document.createTextNode("Load Game"));
+  continueBtn.addEventListener("click", () => handlers?.onContinue?.());
+  newGameBtn.addEventListener("click", () => handlers?.onNewGame?.());
+  loadBtn.addEventListener("click", () => openSaveView("load"));
+  startTitle = el("div", "hv-start-actions");
+  startTitle.append(startKicker, startHeading, startBody, continueBtn, newGameBtn, loadBtn);
+  startSlots = el("div", "hv-save-list");
+  startCard.append(startTitle, startSlots);
+  start.append(startCard);
+  startRoot = start;
 
   const info = el("div", "hv-info");
   const infoCard = el("div", "hv-info-card hv-glass");
@@ -1849,7 +1893,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   unlockCard.append(unlockKicker, unlockTitle, unlockList, unlockBtn);
   unlock.append(unlockCard);
 
-  wrap.append(hqVignette, hqBar, hud, menu, zoom, toast, floats, inspect, confirm, intel, bossBar, build, linkPrompt, dock, info, statTip, unlock, onboard, end);
+  wrap.append(hqVignette, hqBar, hud, menu, zoom, toast, floats, inspect, confirm, intel, bossBar, build, linkPrompt, dock, info, statTip, unlock, onboard, end, start);
   root.append(wrap);
 
   refs = {
@@ -1968,8 +2012,8 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   };
 
   setMutedUi(muted);
-  if (!dismissedOnboard()) setOnboarding(1);
-  else setOnboarding(0);
+  setOnboarding(0);
+  showStartMenu();
   onThumbsReady(applyThumbs);
   warmThumbs();
 }
@@ -2028,6 +2072,7 @@ export function sync(state: GameState, cam: Camera): void {
     setMenuOpen(false);
   }
   setClass(refs.root, "is-locked", locked);
+  setClass(refs.root, "is-menu", startView !== null);
   const speedLabel = `${state.speed === 2 ? 2 : 1}x`;
   if (refs.speedBtn.dataset.speed !== speedLabel) {
     refs.speedBtn.dataset.speed = speedLabel;
@@ -2073,7 +2118,6 @@ export function sync(state: GameState, cam: Camera): void {
   if (linkDelete) linkDelete.hidden = !state.selectedWireId && !state.selectedPipeId;
   setClass(refs.linkPrompt, "is-step2", linkingFrom);
 
-  const pendingHex = Boolean(state.mode === "build" && state.buildKind && state.pendingBuildHex);
   setClass(refs.confirm, "is-on", placing);
   if (placing) {
     const thumbKey =
@@ -2090,39 +2134,37 @@ export function sync(state: GameState, cam: Camera): void {
           ? WIRE_TIERS[state.wireTier].name
           : getDef(state.buildKind!).name;
     setText(refs.confirmName, placeName);
-    refs.confirmBtn.hidden = state.mode !== "build" || !pendingHex;
-    if (pendingHex && state.buildKind) {
+    refs.confirmBtn.hidden = true;
+    if (state.mode === "build" && state.buildKind) {
       const def = getDef(state.buildKind);
-      if (refs.confirmBtn.dataset.label !== "BUILD") {
-        refs.confirmBtn.dataset.label = "BUILD";
-        refs.confirmBtn.replaceChildren(document.createTextNode("BUILD"));
-      }
-      const tile = state.pendingBuildHex ? state.tiles.get(hexKey(state.pendingBuildHex.q, state.pendingBuildHex.r)) : undefined;
+      const hover = state.hoverHex;
+      const tile = hover ? state.tiles.get(hexKey(hover.q, hover.r)) : undefined;
       const badges = synergyBadges(state.buildKind, tile);
-      const chips: HTMLElement[] = badges.map((text) => {
+      const chips: HTMLElement[] = [el("span", "hv-synergy", "TAP HEXES")];
+      for (const text of badges) {
         const chip = el("span", "hv-synergy", text);
         chip.dataset.trait = text.includes("HIGH GROUND") ? "elev" : text.includes("RESOURCE") ? "resource" : text.includes("HEAT") ? "vent" : text.includes("CURRENT") ? "river" : "efficiency";
-        return chip;
-      });
-      if (tile && isGeneratorKind(state.buildKind)) {
+        chips.push(chip);
+      }
+      if (tile && isGeneratorKind(state.buildKind) && canPlace(state, state.buildKind, tile) === null) {
         const score = generatorScore(state, state.buildKind, tile);
         const watts = projectedWatts(state, state.buildKind, tile, def.genW);
         const pill = el("span", "hv-eff");
         pill.dataset.trait = "efficiency";
         pill.append(payNode({ watts }));
         pill.style.setProperty("--eff", spectrumCss(score));
-        chips.unshift(pill);
+        chips.push(pill);
       } else {
         const costChip = el("span", "hv-eff");
         costChip.append(payNode(costBits(def.costIron, def.costCrystal)));
-        chips.unshift(costChip);
+        chips.push(costChip);
       }
-      const badgeKey = `${state.buildKind}:${state.pendingBuildHex?.q},${state.pendingBuildHex?.r}:${badges.join("|")}:${tile && isGeneratorKind(state.buildKind) ? projectedWatts(state, state.buildKind, tile, def.genW) : `${def.costIron},${def.costCrystal}`}`;
+      const badgeKey = `${state.buildKind}:${hover?.q ?? "-"},${hover?.r ?? "-"}:${chips.map((chip) => chip.textContent).join("|")}`;
       if (refs.confirmBadges.dataset.key !== badgeKey) {
         refs.confirmBadges.dataset.key = badgeKey;
         refs.confirmBadges.replaceChildren(...chips);
       }
-      refs.confirmBadges.hidden = chips.length === 0;
+      refs.confirmBadges.hidden = false;
     } else {
       const status =
         state.mode === "pipe"
@@ -2237,11 +2279,69 @@ function syncBossBar(state: GameState): void {
 export function readingOverlayOpen(): boolean {
   if (!refs) return false;
   return (
+    startView !== null ||
     drawerOpen ||
     refs.inspect.classList.contains("is-on") ||
     refs.info.classList.contains("is-on") ||
     refs.statTip.classList.contains("is-on")
   );
+}
+
+export function startMenuOpen(): boolean {
+  return startView !== null;
+}
+
+export function showStartMenu(): void {
+  openSaveView("title");
+}
+
+export function hideStartMenu(): void {
+  startView = null;
+  if (startRoot) setClass(startRoot, "is-on", false);
+}
+
+export function beginOnboarding(): void {
+  if (!dismissedOnboard()) setOnboarding(1);
+  else setOnboarding(0);
+}
+
+function openSaveView(view: "title" | "load" | "save"): void {
+  startView = view;
+  if (!startRoot || !startTitle || !startSlots || !continueBtn) return;
+  setClass(startRoot, "is-on", true);
+  const latest = latestSave();
+  continueBtn.hidden = !latest;
+  continueBtn.disabled = !latest;
+  startTitle.hidden = view !== "title";
+  startSlots.hidden = view === "title";
+  if (view === "title") return;
+  const saves = new Map(listSaves().map((meta) => [meta.slot, meta]));
+  const back = btn("hv-btn", "Back");
+  back.append(document.createTextNode("Back"));
+  back.addEventListener("click", () => {
+    if (view === "save") hideStartMenu();
+    else openSaveView("title");
+  });
+  const heading = el("h2", undefined, view === "save" ? "Save game" : "Load game");
+  const rows: HTMLElement[] = [heading];
+  for (const slot of SAVE_SLOTS) {
+    const meta = saves.get(slot);
+    const row = btn("hv-btn hv-save-slot", slot === "auto" ? "Autosave" : `Slot ${slot}`);
+    const name = slot === "auto" ? "Autosave" : `Slot ${slot}`;
+    row.replaceChildren(el("strong", undefined, name), el("span", undefined, meta ? saveLabel(meta) : "Empty"));
+    row.disabled = view === "load" && !meta;
+    row.addEventListener("click", () => {
+      if (view === "save") handlers?.onSaveSlot?.(slot);
+      else if (meta) handlers?.onLoadSlot?.(slot);
+    });
+    rows.push(row);
+  }
+  rows.push(back);
+  startSlots.replaceChildren(...rows);
+}
+
+export function refreshStartMenu(): void {
+  if (startView) openSaveView(startView);
 }
 
 export function setMutedUi(nextMuted: boolean): void {

@@ -115,13 +115,33 @@ export function packetPathFrom(nodes: Structure[]): { x: number; y: number }[] {
   return nodes.map((node) => hexToPixel(node.q, node.r));
 }
 
+export function nextBeltPort(s: Structure): BeltPort | null {
+  if (!isBeltKind(s.kind)) return null;
+  if (s.beltIn == null) return "in";
+  if (s.kind === "merger" && s.beltIn2 == null) return "in2";
+  if (s.beltOut == null) return "out";
+  return null;
+}
+
+export function beltConfigHint(s: Structure): string {
+  const next = nextBeltPort(s);
+  if (next === "in") return "Tap a glowing side for input";
+  if (next === "in2") return "Tap a glowing side for the second input";
+  if (next === "out") return "Tap a glowing side for output";
+  return "Tap a side to reset input and output";
+}
+
 export function setBeltPort(state: GameState, beltId: string, port: BeltPort, fromHex: Hex, target: Hex): string | null {
   const belt = state.structures.get(beltId);
   if (!belt || !isBeltKind(belt.kind)) return "Select a conveyor";
   if (fromHex.q !== belt.q || fromHex.r !== belt.r) return "Select a conveyor";
   const dir = hexDirIndex(belt, target);
-  if (dir == null) return "Tap a neighboring hex";
-  const value = dir as BeltDir;
+  if (dir == null) return "Tap a glowing side";
+  return setBeltDir(belt, port, dir as BeltDir);
+}
+
+export function setBeltDir(belt: Structure, port: BeltPort, value: BeltDir): string | null {
+  if (!isBeltKind(belt.kind)) return "Select a conveyor";
   if (port === "out") {
     if (belt.beltIn === value || belt.beltIn2 === value) return "Output must face a different side";
     belt.beltOut = value;
@@ -137,6 +157,19 @@ export function setBeltPort(state: GameState, beltId: string, port: BeltPort, fr
   if (belt.beltIn === value) return "That side is already an input";
   belt.beltIn2 = value;
   return "Second input set";
+}
+
+export function assignBeltSide(state: GameState, beltId: string, dir: BeltDir): string | null {
+  const belt = state.structures.get(beltId);
+  if (!belt || !isBeltKind(belt.kind)) return "Select a conveyor";
+  let port = nextBeltPort(belt);
+  if (!port) {
+    belt.beltIn = null;
+    belt.beltIn2 = null;
+    belt.beltOut = null;
+    port = "in";
+  }
+  return setBeltDir(belt, port, dir);
 }
 
 export function beltSpeed(s: Structure): number {
@@ -172,13 +205,7 @@ export function emitBeltPacket(
 }
 
 export function beltPortLabel(s: Structure): string {
-  const inn = s.beltIn == null ? "unset" : `side ${s.beltIn + 1}`;
-  const out = s.beltOut == null ? "unset" : `side ${s.beltOut + 1}`;
-  if (s.kind === "merger") {
-    const inn2 = s.beltIn2 == null ? "unset" : `side ${s.beltIn2 + 1}`;
-    return `In ${inn} / ${inn2} · Out ${out}`;
-  }
-  return `In ${inn} · Out ${out}`;
+  return beltConfigHint(s);
 }
 
 export { oppositeDir };

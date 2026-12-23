@@ -52,6 +52,30 @@ export function hexDirIndex(from: Hex, to: Hex): number | null {
   return null;
 }
 
+/** Neighbor direction whose side is closest to a world point on the hex. */
+export function hexSideDir(cx: number, cy: number, x: number, y: number): number {
+  const dx = x - cx;
+  const dy = y - cy;
+  let best = 0;
+  let bestDot = -Infinity;
+  for (let i = 0; i < HEX_DIRS.length; i++) {
+    const step = HEX_DIRS[i]!;
+    const np = hexToPixel(step.q, step.r);
+    const len = Math.hypot(np.x, np.y) || 1;
+    const dot = (dx * np.x + dy * np.y) / len;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Corner index of the edge that faces a neighbor direction. */
+export function hexEdgeIndex(dir: number): number {
+  return (6 - (((dir % 6) + 6) % 6)) % 6;
+}
+
 export function oppositeDir(dir: number): number {
   return (dir + 3) % 6;
 }
