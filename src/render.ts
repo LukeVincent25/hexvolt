@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { canPlace, effectiveRange, fusionClearanceBlocked, getDef, inFusionClearance, needsClearance, solarMegaRole } from "./buildings";
 import { canPipe, isPipeEndpoint } from "./economy";
 import { isClaimable } from "./game";
@@ -13,6 +14,7 @@ import {
   terrainFacts,
 } from "./terrain";
 import { isExplored, isRevealed } from "./vision";
+
 import { FLIGHT_CLEARANCE, diveFlightHeight, flightHeight, groundHeight, hqImpactHeight } from "./flight";
 import { SALVAGE_ABSORB_T } from "./salvage";
 import { hqDiveAmountLive } from "./enemies";
@@ -32,6 +34,7 @@ import {
   createRidgeRock,
   createStructureModel,
   createWirePulse,
+  biomeMaterial,
   hexPrismGeometry,
   tileMaterial,
   tierAccent,
@@ -75,6 +78,99 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 let lastSeed = -1;
 let lastLandmarkSig = "";
 let shakeAmp = 0;
+const FLASH_POOL = 16;
+const flashLights: THREE.PointLight[] = [];
+let flashCursor = 0;
+const overlayCache = new Map<string, THREE.Object3D>();
+const overlayLive = new Set<string>();
+let territorySig = "";
+let territoryObj: THREE.Group | null = null;
+const shotPool: THREE.Mesh[] = [];
+const beamPool: THREE.Line[] = [];
+const glowPool: THREE.Mesh[] = [];
+const particlePool: THREE.Mesh[] = [];
+const packetPool: THREE.Mesh[] = [];
+let selectRing: THREE.Mesh | null = null;
+let hqShock: THREE.Mesh | null = null;
+const tileInstances = new Map<string, THREE.InstancedMesh>();
+const tileInstanceSlot = new Map<string, { mesh: THREE.InstancedMesh; index: number }>();
+let decorBatch: THREE.Group | null = null;
+let decorBatchSig = "";
+const tileMatrix = new THREE.Matrix4();
+const tileColor = new THREE.Color();
+const ANIMATED_DECOR = new Set(["water", "flow", "steam", "foam", "spin", "ring0", "ring1"]);
+
+function ensureFlashLights(scene: THREE.Scene): void {
+  if (flashLights.length) return;
+  for (let i = 0; i < FLASH_POOL; i++) {
+    const light = new THREE.PointLight(0xfff1c2, 0, 40);
+    light.castShadow = false;
+    scene.add(light);
+    flashLights.push(light);
+  }
+}
+
+function beginFlashLights(): void {
+  flashCursor = 0;
+}
+
+function useFlashLight(color: number, intensity: number, distance: number, x: number, y: number, z: number): void {
+  const light = flashLights[flashCursor];
+  flashCursor += 1;
+  if (!light) return;
+  light.color.setHex(color);
+  light.intensity = intensity;
+  light.distance = distance;
+  light.position.set(x, y, z);
+}
+
+function endFlashLights(): void {
+  for (let i = flashCursor; i < flashLights.length; i++) flashLights[i]!.intensity = 0;
+}
+
+function beginOverlay(): void {
+  overlayLive.clear();
+}
+
+function endOverlay(): void {
+  for (const [key, obj] of overlayCache) {
+    if (!overlayLive.has(key)) obj.visible = false;
+  }
+  if (territoryObj) territoryObj.visible = overlayLive.has("territory");
+}
+
+function cachedObject<T extends THREE.Object3D>(key: string, create: () => T): T {
+  overlayLive.add(key);
+  let obj = overlayCache.get(key) as T | undefined;
+  if (!obj) {
+    obj = create();
+    overlayCache.set(key, obj);
+    overlayGroup.add(obj);
+  }
+  obj.visible = true;
+  return obj;
+}
+
+function cachedOutline(key: string, tile: Tile, color: number, opacity: number, yOff = 1.6, size = HEX_SIZE * 0.96): void {
+  const line = cachedObject(key, () => hexOutline(tile, color, opacity, yOff, size)) as THREE.LineLoop;
+  const sig = `${tile.q},${tile.r},${size.toFixed(2)},${tile.elevation.toFixed(3)},${yOff}`;
+  if (line.userData.sig !== sig) {
+    const next = hexOutline(tile, color, opacity, yOff, size);
+    line.geometry.dispose();
+    line.geometry = next.geometry;
+    (next.material as THREE.Material).dispose();
+    line.userData.sig = sig;
+  }
+  const mat = line.material as THREE.LineBasicMaterial;
+  mat.color.setHex(color);
+  mat.opacity = opacity;
+}
+
+function claimedSignature(state: GameState): string {
+  let sig = "";
+  for (const tile of state.tiles.values()) sig += tile.claimed ? "1" : "0";
+  return sig;
+}
 
 function hexWorld(q: number, r: number, elev = 0): THREE.Vector3 {
   const p = hexToPixel(q, r);
@@ -87,7 +183,7 @@ function tileElev(tile: Tile | undefined): number {
 
 export function resizeCanvas(canvas: HTMLCanvasElement): void {
   if (!handle) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   handle.renderer.setPixelRatio(dpr);
@@ -115,8 +211,10 @@ function ensure(canvas: HTMLCanvasElement): RenderHandle {
     powerPreference: "high-performance",
   });
   renderer.setClearColor(0x070b12, 1);
+  renderer.debug.checkShaderErrors = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
@@ -146,6 +244,7 @@ function ensure(canvas: HTMLCanvasElement): RenderHandle {
   const fill = new THREE.DirectionalLight(0xffc48a, 0.22);
   fill.position.set(40, 60, 180);
   scene.add(fill);
+  ensureFlashLights(scene);
 
   handle = { renderer, scene, camera, canvas };
   resizeCanvas(canvas);
@@ -156,6 +255,10 @@ function rebuildTerrain(state: GameState): void {
   terrainGroup.clear();
   hexMeshes.clear();
   decor.clear();
+  tileInstances.clear();
+  tileInstanceSlot.clear();
+  decorBatch = null;
+  decorBatchSig = "";
   const geo = hexPrismGeometry();
   for (const tile of state.tiles.values()) {
     const elev = Math.max(0.08, tile.elevation);
@@ -171,7 +274,7 @@ function rebuildTerrain(state: GameState): void {
     mesh.userData.baseColor = mat.color.clone();
     mesh.userData.baseEmissive = mat.emissive.clone();
     mesh.userData.fog = tile.visible ? 0 : tile.explored ? 0.42 : 1;
-    terrainGroup.add(mesh);
+    mesh.visible = false;
     hexMeshes.set(hexKey(tile.q, tile.r), mesh);
 
     const topY = elev * 26;
@@ -219,7 +322,142 @@ function rebuildTerrain(state: GameState): void {
     }
     addCliffSkirts(state, tile, pos, topY);
   }
+  installTileInstances(state);
   lastSeed = state.seed;
+}
+
+function installTileInstances(state: GameState): void {
+  const byBiome = new Map<string, Tile[]>();
+  for (const tile of state.tiles.values()) {
+    const list = byBiome.get(tile.biome) ?? [];
+    list.push(tile);
+    byBiome.set(tile.biome, list);
+  }
+  const geo = hexPrismGeometry();
+  for (const [biome, tiles] of byBiome) {
+    const material = biomeMaterial(biome as Tile["biome"]).clone();
+    material.color.setHex(0xffffff);
+    const mesh = new THREE.InstancedMesh(geo, material, tiles.length);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = biome === "ridge";
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    const hexes: { q: number; r: number }[] = [];
+    tiles.forEach((tile, index) => {
+      hexes[index] = { q: tile.q, r: tile.r };
+      const source = hexMeshes.get(hexKey(tile.q, tile.r));
+      if (!source) return;
+      source.updateMatrix();
+      mesh.setMatrixAt(index, source.matrix);
+      const base = (source.userData.baseColor as THREE.Color | undefined) ?? new THREE.Color(0xffffff);
+      mesh.setColorAt(index, base);
+      tileInstanceSlot.set(hexKey(tile.q, tile.r), { mesh, index });
+    });
+    mesh.userData.hexes = hexes;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    terrainGroup.add(mesh);
+    tileInstances.set(biome, mesh);
+  }
+}
+
+function refreshTileInstances(state: GameState): void {
+  for (const tile of state.tiles.values()) {
+    const slot = tileInstanceSlot.get(hexKey(tile.q, tile.r));
+    const source = hexMeshes.get(hexKey(tile.q, tile.r));
+    if (!slot || !source) continue;
+    const base = source.userData.baseColor as THREE.Color | undefined;
+    if (!base) continue;
+    const fog = typeof source.userData.fog === "number" ? (source.userData.fog as number) : 0;
+    tileColor.copy(base);
+    if (!tile.claimed) tileColor.multiplyScalar(0.62);
+    tileColor.lerp(fog > 0.7 ? FOG_SLATE : FOG_MIST, fog);
+    if (tile.visible && tile.biome === "stream") {
+      tileColor.offsetHSL(0, 0.04, 0.02 + Math.sin(state.time * 2.4 + tile.q) * 0.015);
+    }
+    slot.mesh.setColorAt(slot.index, tileColor);
+  }
+  for (const mesh of tileInstances.values()) {
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+function decorSignature(state: GameState): string {
+  let sig = `${state.mode}:${state.buildKind ?? ""}:`;
+  for (const tile of state.tiles.values()) sig += tile.visible ? "2" : tile.explored ? "1" : "0";
+  return sig;
+}
+
+function animatedDecor(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (ANIMATED_DECOR.has(cur.name)) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function batchStaticDecor(state: GameState): void {
+  if (decorBatch) {
+    terrainGroup.remove(decorBatch);
+    decorBatch.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry.dispose();
+    });
+    decorBatch = null;
+  }
+  const buckets = new Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[]; shadow: boolean }>();
+  for (const root of decor.values()) {
+    root.updateWorldMatrix(true, true);
+    root.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || animatedDecor(mesh)) return;
+      mesh.visible = false;
+      if (!root.visible) return;
+      const material = mesh.material;
+      if (Array.isArray(material) || !material) return;
+      const std = material as THREE.MeshStandardMaterial;
+      const key = [
+        std.type,
+        std.color?.getHexString?.() ?? "",
+        std.emissive?.getHexString?.() ?? "",
+        std.emissiveIntensity ?? 0,
+        std.roughness ?? 0,
+        std.metalness ?? 0,
+        std.opacity ?? 1,
+        std.transparent ? 1 : 0,
+        std.map?.uuid ?? "",
+        mesh.castShadow ? 1 : 0,
+      ].join("|");
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { material: std, geos: [], shadow: mesh.castShadow };
+        buckets.set(key, bucket);
+      }
+      const cloned = mesh.geometry.clone();
+      const geo = cloned.index ? cloned.toNonIndexed() : cloned;
+      if (geo !== cloned) cloned.dispose();
+      geo.applyMatrix4(mesh.matrixWorld);
+      bucket.geos.push(geo);
+    });
+  }
+  decorBatch = new THREE.Group();
+  decorBatch.name = "decorBatch";
+  for (const bucket of buckets.values()) {
+    if (!bucket.geos.length) continue;
+    const merged = bucket.geos.length === 1 ? bucket.geos[0]! : mergeGeometries(bucket.geos, false);
+    for (const geo of bucket.geos) {
+      if (geo !== merged) geo.dispose();
+    }
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, bucket.material);
+    mesh.castShadow = bucket.shadow;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    decorBatch.add(mesh);
+  }
+  terrainGroup.add(decorBatch);
+  decorBatchSig = decorSignature(state);
 }
 
 function addCliffSkirts(state: GameState, tile: Tile, pos: THREE.Vector3, topY: number): void {
@@ -269,8 +507,13 @@ function applyFogOfWar(state: GameState): void {
     const mat = mesh.material as THREE.MeshStandardMaterial;
     const target = tile.visible ? 0 : tile.explored ? 0.46 : 1;
     const prev = typeof mesh.userData.fog === "number" ? (mesh.userData.fog as number) : target;
-    const fog = prev + (target - prev) * 0.16;
+    const settled = Math.abs(prev - target) < 0.01;
+    const fog = settled ? target : prev + (target - prev) * 0.16;
     mesh.userData.fog = fog;
+    const claimedNow = tile.claimed ? 1 : 0;
+    const decorKey = `${tile.visible ? 1 : 0}:${tile.explored ? 1 : 0}:${claimedNow}:${state.mode}:${state.buildKind ?? ""}`;
+    const fogIdle = settled && mesh.userData.fogKey === decorKey && !(tile.visible && tile.biome === "stream") && tile.visible;
+    if (fogIdle) continue;
 
     const base = mesh.userData.baseColor as THREE.Color | undefined;
     const baseEmissive = mesh.userData.baseEmissive as THREE.Color | undefined;
@@ -324,7 +567,9 @@ function applyFogOfWar(state: GameState): void {
         }
       });
     }
+    mesh.userData.fogKey = decorKey;
   }
+  refreshTileInstances(state);
 }
 
 function structureTop(state: GameState, s: Structure): THREE.Vector3 {
@@ -696,18 +941,21 @@ function syncCables(state: GameState): void {
     const sa = state.structures.get(w.a);
     const sb = state.structures.get(w.b);
     if (!sa || !sb) continue;
-    const curve = linkEdgeCurve(state, sa, sb, 8.6, 1.6);
     const radius = w.tier === 3 ? 1.85 : w.tier === 2 ? 1.5 : 1.2;
     const selected = state.selectedWireId === w.id;
-    const coreGeo = new THREE.TubeGeometry(curve, 22, selected ? radius * 1.55 : radius, 6, false);
-    const haloGeo = new THREE.TubeGeometry(curve, 22, selected ? radius * 5.2 : radius * 2.35, 8, false);
-    const hitGeo = new THREE.TubeGeometry(curve, 18, 5.2, 8, false);
+    const sig = `${w.a}:${w.b}:${w.tier}:${selected ? 1 : 0}:${sa.q},${sa.r}:${sb.q},${sb.r}`;
     let group = wireMeshes.get(w.id);
+    let curve = group?.userData.curve as THREE.CatmullRomCurve3 | undefined;
+    const rebuild = !group || group.userData.sig !== sig || !curve;
+    if (rebuild) curve = linkEdgeCurve(state, sa, sb, 8.6, 1.6);
+    const coreGeo = rebuild ? new THREE.TubeGeometry(curve!, 22, selected ? radius * 1.55 : radius, 6, false) : null;
+    const haloGeo = rebuild ? new THREE.TubeGeometry(curve!, 22, selected ? radius * 5.2 : radius * 2.35, 8, false) : null;
+    const hitGeo = rebuild ? new THREE.TubeGeometry(curve!, 18, 5.2, 8, false) : null;
     if (!group) {
       group = new THREE.Group();
       const pal = wirePalette(w.tier);
       const core = new THREE.Mesh(
-        coreGeo,
+        coreGeo!,
         new THREE.MeshStandardMaterial({
           color: pal.core,
           emissive: pal.glow,
@@ -718,7 +966,7 @@ function syncCables(state: GameState): void {
       );
       core.name = "core";
       const halo = new THREE.Mesh(
-        haloGeo,
+        haloGeo!,
         new THREE.MeshBasicMaterial({
           color: pal.glow,
           transparent: true,
@@ -729,7 +977,7 @@ function syncCables(state: GameState): void {
       );
       halo.name = "halo";
       const hit = new THREE.Mesh(
-        hitGeo,
+        hitGeo!,
         new THREE.MeshBasicMaterial({
           transparent: true,
           opacity: 0,
@@ -741,7 +989,7 @@ function syncCables(state: GameState): void {
       group.add(core, halo, hit);
       cableGroup.add(group);
       wireMeshes.set(w.id, group);
-    } else {
+    } else if (rebuild && coreGeo && haloGeo && hitGeo) {
       const core = group.getObjectByName("core") as THREE.Mesh;
       const halo = group.getObjectByName("halo") as THREE.Mesh;
       let hit = group.getObjectByName("hit") as THREE.Mesh | undefined;
@@ -762,6 +1010,9 @@ function syncCables(state: GameState): void {
       }
       hit.userData.wireId = w.id;
     }
+    group.userData.sig = sig;
+    group.userData.curve = curve;
+    if (!curve) continue;
     const core = group.getObjectByName("core") as THREE.Mesh;
     const halo = group.getObjectByName("halo") as THREE.Mesh;
     const coreMat = core.material as THREE.MeshStandardMaterial;
@@ -837,35 +1088,39 @@ function syncCables(state: GameState): void {
     const sa = state.structures.get(p.a);
     const sb = state.structures.get(p.b);
     if (!sa || !sb) continue;
-    const curve = linkEdgeCurve(state, sa, sb, 5.1, 1.1, PIPE_EDGE_LATERAL);
     const selected = state.selectedPipeId === p.id;
-    const geo = new THREE.TubeGeometry(curve, 14, selected ? 1.35 : 0.9, 5, false);
-    const hitGeo = new THREE.TubeGeometry(curve, 12, 4.8, 6, false);
+    const sig = `${p.a}:${p.b}:${selected ? 1 : 0}:${sa.q},${sa.r}:${sb.q},${sb.r}`;
     let mesh = pipeMeshes.get(p.id);
-    if (mesh) {
-      mesh.geometry.dispose();
-      mesh.geometry = geo;
-      let hit = mesh.getObjectByName("hit") as THREE.Mesh | undefined;
-      if (!hit) {
-        hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
-        hit.name = "hit";
-        mesh.add(hit);
+    if (!mesh || mesh.userData.sig !== sig) {
+      const curve = linkEdgeCurve(state, sa, sb, 5.1, 1.1, PIPE_EDGE_LATERAL);
+      const geo = new THREE.TubeGeometry(curve, 14, selected ? 1.35 : 0.9, 5, false);
+      const hitGeo = new THREE.TubeGeometry(curve, 12, 4.8, 6, false);
+      if (mesh) {
+        mesh.geometry.dispose();
+        mesh.geometry = geo;
+        let hit = mesh.getObjectByName("hit") as THREE.Mesh | undefined;
+        if (!hit) {
+          hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+          hit.name = "hit";
+          mesh.add(hit);
+        } else {
+          hit.geometry.dispose();
+          hit.geometry = hitGeo;
+        }
+        hit.userData.pipeId = p.id;
       } else {
-        hit.geometry.dispose();
-        hit.geometry = hitGeo;
+        mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({ color: 0xc4a06a, metalness: 0.45, roughness: 0.4 }),
+        );
+        const hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+        hit.name = "hit";
+        hit.userData.pipeId = p.id;
+        mesh.add(hit);
+        cableGroup.add(mesh);
+        pipeMeshes.set(p.id, mesh);
       }
-      hit.userData.pipeId = p.id;
-    } else {
-      mesh = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({ color: 0xc4a06a, metalness: 0.45, roughness: 0.4 }),
-      );
-      const hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
-      hit.name = "hit";
-      hit.userData.pipeId = p.id;
-      mesh.add(hit);
-      cableGroup.add(mesh);
-      pipeMeshes.set(p.id, mesh);
+      mesh.userData.sig = sig;
     }
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (selected) {
@@ -949,18 +1204,38 @@ function ensureChevrons(group: THREE.Group, color: number): THREE.Group {
   return pack;
 }
 
+function pooledFx<T extends THREE.Object3D>(pool: T[], index: number, create: () => T): T {
+  while (pool.length <= index) {
+    const obj = create();
+    pool.push(obj);
+    fxGroup.add(obj);
+  }
+  const obj = pool[index]!;
+  obj.visible = true;
+  return obj;
+}
+
+function hideFx(pool: THREE.Object3D[], used: number): void {
+  for (let i = used; i < pool.length; i++) pool[i]!.visible = false;
+}
+
+function placeBeam(mesh: THREE.Mesh, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, radius: number, length: number): void {
+  mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  mesh.scale.set(radius, Math.max(1, length), radius);
+  mesh.lookAt(x1, y1, z1);
+  mesh.rotateX(Math.PI / 2);
+}
+
 function syncFx(state: GameState): void {
-  fxGroup.clear();
+  beginFlashLights();
+  const flashPos = new THREE.Vector3();
   for (const s of state.structures.values()) {
     if (!s.firing) continue;
     const obj = structMeshes.get(s.id);
     const muzzle = obj?.getObjectByName("muzzle");
     if (!muzzle) continue;
-    const flash = new THREE.PointLight(0xfff1c2, 2.6, 30);
-    const wp = new THREE.Vector3();
-    muzzle.getWorldPosition(wp);
-    flash.position.copy(wp);
-    fxGroup.add(flash);
+    muzzle.getWorldPosition(flashPos);
+    useFlashLight(0xfff1c2, 2.6, 30, flashPos.x, flashPos.y, flashPos.z);
   }
   const hqStruct = [...state.structures.values()].find((s) => s.kind === "hq");
   if (hqStruct && hqStruct.flash > 0.14) {
@@ -968,131 +1243,173 @@ function syncFx(state: GameState): void {
     const hqPix = hexToPixel(0, 0);
     const impactH = hqImpactHeight(hqTile?.elevation);
     const punch = Math.min(1, hqStruct.flash / 0.52);
-    const blast = new THREE.PointLight(0xffb347, 4.8 * punch, 78);
-    blast.position.set(hqPix.x, impactH + 6, hqPix.y);
-    fxGroup.add(blast);
-    const arc = new THREE.PointLight(0x7af0ff, 3.2 * punch, 62);
-    arc.position.set(hqPix.x, impactH + 10, hqPix.y);
-    fxGroup.add(arc);
-    const shock = new THREE.Mesh(
-      new THREE.RingGeometry(10 + (1 - punch) * 18, 13 + (1 - punch) * 22, 28),
-      new THREE.MeshBasicMaterial({
-        color: 0xffe7a8,
-        transparent: true,
-        opacity: 0.72 * punch,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    shock.rotation.x = -Math.PI / 2;
-    shock.position.set(hqPix.x, impactH + 1.2, hqPix.y);
-    fxGroup.add(shock);
+    useFlashLight(0xffb347, 4.8 * punch, 78, hqPix.x, impactH + 6, hqPix.y);
+    useFlashLight(0x7af0ff, 3.2 * punch, 62, hqPix.x, impactH + 10, hqPix.y);
+    if (!hqShock) {
+      hqShock = new THREE.Mesh(
+        new THREE.RingGeometry(1, 1.28, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0xffe7a8,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
+      hqShock.rotation.x = -Math.PI / 2;
+      fxGroup.add(hqShock);
+    }
+    const shockR = 10 + (1 - punch) * 18;
+    hqShock.visible = true;
+    hqShock.scale.setScalar(shockR);
+    hqShock.position.set(hqPix.x, impactH + 1.2, hqPix.y);
+    (hqShock.material as THREE.MeshBasicMaterial).opacity = 0.72 * punch;
+  } else if (hqShock) {
+    hqShock.visible = false;
   }
+  endFlashLights();
+
+  let shotUsed = 0;
+  let beamUsed = 0;
+  let glowUsed = 0;
   for (const pr of state.projectiles) {
-    const color = new THREE.Color(pr.color);
+    const color = pr.color;
     if (pr.kind === "rail" || pr.kind === "arc" || pr.kind === "prism" || (pr.kind === "gauss" && pr.damage <= 0)) {
       const y0 = pr.h ?? flightYAt(state, pr.x, pr.y, state.time);
       const y1 = pr.th ?? flightYAt(state, pr.tx, pr.ty, state.time);
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(pr.x, y0, pr.y),
-        new THREE.Vector3(pr.tx, y1, pr.ty),
-      ]);
-      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.98, toneMapped: false }));
-      fxGroup.add(line);
+      const line = pooledFx(beamPool, beamUsed, () => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+        return new THREE.Line(geo, new THREE.LineBasicMaterial({ transparent: true, opacity: 0.98, toneMapped: false }));
+      });
+      beamUsed += 1;
+      const pos = line.geometry.getAttribute("position") as THREE.BufferAttribute;
+      pos.setXYZ(0, pr.x, y0, pr.y);
+      pos.setXYZ(1, pr.tx, y1, pr.ty);
+      pos.needsUpdate = true;
+      (line.material as THREE.LineBasicMaterial).color.set(color);
       const beamLen = Math.max(1, Math.hypot(pr.tx - pr.x, pr.ty - pr.y, y1 - y0));
-      const glow = new THREE.Mesh(
-        new THREE.CylinderGeometry(pr.kind === "rail" ? 1.7 : 1.05, pr.kind === "rail" ? 1.7 : 1.05, beamLen, 6),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false }),
+      const glow = pooledFx(glowPool, glowUsed, () =>
+        new THREE.Mesh(
+          new THREE.CylinderGeometry(1, 1, 1, 6),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false }),
+        ),
       );
-      glow.position.set((pr.x + pr.tx) / 2, (y0 + y1) / 2, (pr.y + pr.ty) / 2);
-      glow.lookAt(pr.tx, y1, pr.ty);
-      glow.rotateX(Math.PI / 2);
-      fxGroup.add(glow);
+      glowUsed += 1;
+      (glow.material as THREE.MeshBasicMaterial).color.set(color);
+      (glow.material as THREE.MeshBasicMaterial).opacity = 0.72;
+      placeBeam(glow, pr.x, y0, pr.y, pr.tx, y1, pr.ty, pr.kind === "rail" ? 1.7 : 1.05, beamLen);
       if (pr.kind === "prism" && (pr.arc ?? 0) > 0.4) {
-        const thick = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.35 + pr.arc * 0.55, 0.35 + pr.arc * 0.55, Math.max(1, Math.hypot(pr.tx - pr.x, pr.ty - pr.y, y1 - y0)), 6),
-          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28 + Math.min(0.4, pr.arc * 0.2) }),
+        const thick = pooledFx(glowPool, glowUsed, () =>
+          new THREE.Mesh(
+            new THREE.CylinderGeometry(1, 1, 1, 6),
+            new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, depthWrite: false }),
+          ),
         );
-        thick.position.set((pr.x + pr.tx) / 2, (y0 + y1) / 2, (pr.y + pr.ty) / 2);
-        thick.lookAt(pr.tx, y1, pr.ty);
-        thick.rotateX(Math.PI / 2);
-        fxGroup.add(thick);
+        glowUsed += 1;
+        (thick.material as THREE.MeshBasicMaterial).color.set(color);
+        (thick.material as THREE.MeshBasicMaterial).opacity = 0.28 + Math.min(0.4, pr.arc * 0.2);
+        placeBeam(thick, pr.x, y0, pr.y, pr.tx, y1, pr.ty, 0.35 + pr.arc * 0.55, beamLen);
       }
     } else {
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(pr.kind === "mortar" || pr.kind === "napalm" ? 3.1 : pr.kind === "missile" ? 2.8 : 2.7, 8, 8),
-        new THREE.MeshBasicMaterial({ color, toneMapped: false }),
-      );
+      const mesh = pooledFx(shotPool, shotUsed, () =>
+        new THREE.Mesh(new THREE.SphereGeometry(1, 8, 8), new THREE.MeshBasicMaterial({ toneMapped: false })),
+      ) as THREE.Mesh;
+      shotUsed += 1;
+      const radius = pr.kind === "mortar" || pr.kind === "napalm" ? 3.1 : pr.kind === "missile" ? 2.8 : 2.7;
+      mesh.scale.setScalar(radius);
+      (mesh.material as THREE.MeshBasicMaterial).color.set(color);
       const y0 = pr.h ?? flightYAt(state, pr.x, pr.y, state.time);
       const y1 = pr.th ?? flightYAt(state, pr.tx, pr.ty, state.time);
-      const baseY = y0;
-      const arcY =
-        pr.kind === "mortar" || pr.kind === "napalm" || pr.kind === "flak"
-          ? baseY + (pr.arc ?? 0)
-          : baseY;
+      const arcY = pr.kind === "mortar" || pr.kind === "napalm" || pr.kind === "flak" ? y0 + (pr.arc ?? 0) : y0;
       mesh.position.set(pr.x, arcY, pr.y);
       if (pr.kind === "missile" || pr.kind === "pulse" || pr.kind === "gauss" || pr.kind === "cryo") {
         mesh.lookAt(pr.tx, y1, pr.ty);
       }
-      fxGroup.add(mesh);
       if (pr.ox != null && pr.oy != null && pr.oh != null) {
         const trailLen = Math.hypot(pr.x - pr.ox, pr.y - pr.oy, arcY - pr.oh);
         if (trailLen > 2) {
-          const trail = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.85, 0.38, trailLen, 6),
-            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.82, depthWrite: false, toneMapped: false }),
+          const trail = pooledFx(glowPool, glowUsed, () =>
+            new THREE.Mesh(
+              new THREE.CylinderGeometry(1, 0.45, 1, 6),
+              new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.82, depthWrite: false, toneMapped: false }),
+            ),
           );
-          trail.position.set((pr.ox + pr.x) / 2, (pr.oh + arcY) / 2, (pr.oy + pr.y) / 2);
-          trail.lookAt(pr.x, arcY, pr.y);
-          trail.rotateX(Math.PI / 2);
-          fxGroup.add(trail);
+          glowUsed += 1;
+          (trail.material as THREE.MeshBasicMaterial).color.set(color);
+          placeBeam(trail, pr.ox, pr.oh, pr.oy, pr.x, arcY, pr.y, 0.85, trailLen);
         }
       }
     }
   }
+  hideFx(shotPool, shotUsed);
+  hideFx(beamPool, beamUsed);
+  hideFx(glowPool, glowUsed);
+
+  let particleUsed = 0;
   for (const p of state.particles) {
-    const mesh = new THREE.Mesh(
-      p.kind === "ring"
-        ? new THREE.RingGeometry(p.size * 0.6, p.size, 16)
-        : new THREE.SphereGeometry(Math.max(0.6, p.size * 0.35), 6, 6),
-      new THREE.MeshBasicMaterial({
-        color: p.color,
-        transparent: true,
-        opacity: Math.max(0, p.life / p.maxLife),
-        side: THREE.DoubleSide,
-      }),
+    const mesh = pooledFx(particlePool, particleUsed, () =>
+      new THREE.Mesh(
+        new THREE.SphereGeometry(1, 6, 6),
+        new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide }),
+      ),
     );
+    particleUsed += 1;
+    const wantRing = p.kind === "ring";
+    if (mesh.userData.ring !== wantRing) {
+      mesh.geometry.dispose();
+      mesh.geometry = wantRing ? new THREE.RingGeometry(0.6, 1, 16) : new THREE.SphereGeometry(1, 6, 6);
+      mesh.userData.ring = wantRing;
+    }
+    const size = wantRing ? p.size : Math.max(0.6, p.size * 0.35);
+    mesh.scale.setScalar(size);
+    const mat = mesh.material as THREE.MeshBasicMaterial;
+    mat.color.set(p.color);
+    mat.opacity = Math.max(0, p.life / p.maxLife);
     const py = p.h != null ? p.h + (p.z ?? 0) * 0.15 : flightYAt(state, p.x, p.y, state.time) - 8 + (p.z ?? 0);
     mesh.position.set(p.x, py, p.y);
-    if (p.kind === "ring") mesh.rotation.x = -Math.PI / 2;
-    fxGroup.add(mesh);
+    mesh.rotation.x = wantRing ? -Math.PI / 2 : 0;
   }
+  hideFx(particlePool, particleUsed);
+
+  let packetUsed = 0;
   for (const pk of state.packets) {
-    const mesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(pk.refined ? 2.8 : 2.1),
-      new THREE.MeshStandardMaterial({
-        color: pk.kind === "crystal" ? 0xd7a6ff : pk.kind === "rare" ? 0x7dffd2 : 0xdfe7f2,
-        emissive: pk.refined ? 0xf59e0b : pk.kind === "crystal" ? 0xa86bff : 0x88ccee,
-        emissiveIntensity: pk.refined ? 1.15 : 0.8,
-      }),
+    const mesh = pooledFx(packetPool, packetUsed, () =>
+      new THREE.Mesh(
+        new THREE.OctahedronGeometry(1),
+        new THREE.MeshStandardMaterial({ metalness: 0.2, roughness: 0.35 }),
+      ),
     );
+    packetUsed += 1;
+    mesh.scale.setScalar(pk.refined ? 2.8 : 2.1);
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.color.setHex(pk.kind === "crystal" ? 0xd7a6ff : pk.kind === "rare" ? 0x7dffd2 : 0xdfe7f2);
+    mat.emissive.setHex(pk.refined ? 0xf59e0b : pk.kind === "crystal" ? 0xa86bff : 0x88ccee);
+    mat.emissiveIntensity = pk.refined ? 1.15 : 0.8;
     mesh.position.set(pk.x, 18, pk.y);
-    fxGroup.add(mesh);
   }
+  hideFx(packetPool, packetUsed);
+
   if (state.selectedHex) {
     const tile = state.tiles.get(hexKey(state.selectedHex.q, state.selectedHex.r));
     const p = hexWorld(state.selectedHex.q, state.selectedHex.r, tileElev(tile));
     const selectedStruct = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
     const ringColor = selectedStruct ? tierAccent(selectedStruct.tier, selectedStruct.branch) : 0xf4fbff;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(HEX_SIZE * 0.72, HEX_SIZE * 0.86, 6),
-      new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.rotation.z = Math.PI / 6;
-    ring.position.set(p.x, p.y + 1.2, p.z);
-    fxGroup.add(ring);
+    if (!selectRing) {
+      selectRing = new THREE.Mesh(
+        new THREE.RingGeometry(HEX_SIZE * 0.72, HEX_SIZE * 0.86, 6),
+        new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+      );
+      selectRing.rotation.x = -Math.PI / 2;
+      selectRing.rotation.z = Math.PI / 6;
+      fxGroup.add(selectRing);
+    }
+    selectRing.visible = true;
+    (selectRing.material as THREE.MeshBasicMaterial).color.setHex(ringColor);
+    selectRing.position.set(p.x, p.y + 1.2, p.z);
+  } else if (selectRing) {
+    selectRing.visible = false;
   }
 }
 
@@ -1207,38 +1524,54 @@ function addSelectedPowerFx(state: GameState): void {
     const full = fill >= 0.98;
     const shimmer = full ? 0.92 : 0.55 + Math.sin(state.time * 9) * 0.22;
     const color = full ? 0xfbbf24 : 0x22d3ee;
-    const arc = new THREE.Mesh(
-      new THREE.RingGeometry(HEX_SIZE * 0.58, HEX_SIZE * 0.74, 40, 1, -Math.PI / 2, Math.PI * 2 * fill),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: shimmer,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    arc.rotation.x = -Math.PI / 2;
+    const arc = cachedObject("power-arc", () => {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(HEX_SIZE * 0.58, HEX_SIZE * 0.74, 40, 1, -Math.PI / 2, Math.PI * 2 * fill),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: shimmer,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      return mesh;
+    }) as THREE.Mesh;
+    const fillKey = fill.toFixed(2);
+    if (arc.userData.fill !== fillKey) {
+      arc.geometry.dispose();
+      arc.geometry = new THREE.RingGeometry(HEX_SIZE * 0.58, HEX_SIZE * 0.74, 40, 1, -Math.PI / 2, Math.PI * 2 * fill);
+      arc.userData.fill = fillKey;
+    }
+    const arcMat = arc.material as THREE.MeshBasicMaterial;
+    arcMat.color.setHex(color);
+    arcMat.opacity = shimmer;
     arc.position.set(p.x, p.y + 1.6, p.z);
-    overlayGroup.add(arc);
   }
 
   if (def.isTurret && (s.specialCharge ?? 0) > 0.02) {
     const ready = (s.specialCharge ?? 0) >= 0.995;
     const pulse = 0.35 + Math.sin(state.time * (ready ? 8.5 : 4.2)) * (ready ? 0.28 : 0.12);
-    const aura = new THREE.Mesh(
-      new THREE.RingGeometry(HEX_SIZE * 0.78, HEX_SIZE * (ready ? 1.02 : 0.9), 36),
-      new THREE.MeshBasicMaterial({
-        color: ready ? 0xfde68a : 0xf59e0b,
-        transparent: true,
-        opacity: pulse,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    aura.rotation.x = -Math.PI / 2;
+    const aura = cachedObject("power-aura", () => {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(HEX_SIZE * 0.78, HEX_SIZE * 1.02, 36),
+        new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          transparent: true,
+          opacity: pulse,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      return mesh;
+    }) as THREE.Mesh;
+    const auraMat = aura.material as THREE.MeshBasicMaterial;
+    auraMat.color.setHex(ready ? 0xfde68a : 0xf59e0b);
+    auraMat.opacity = pulse;
     aura.position.set(p.x, p.y + 1.9, p.z);
-    overlayGroup.add(aura);
   }
 }
 
@@ -1279,8 +1612,27 @@ function clearOverlay(): void {
 }
 
 function syncOverlay(state: GameState): void {
-  clearOverlay();
-  overlayGroup.add(territoryEdges(state));
+  beginOverlay();
+  const nextTerritory = claimedSignature(state);
+  if (!territoryObj || nextTerritory !== territorySig) {
+    if (territoryObj) {
+      overlayGroup.remove(territoryObj);
+      territoryObj.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry.dispose();
+          const mat = mesh.material;
+          if (Array.isArray(mat)) mat.forEach((item) => item.dispose());
+          else mat?.dispose();
+        }
+      });
+    }
+    territoryObj = territoryEdges(state);
+    territorySig = nextTerritory;
+    overlayGroup.add(territoryObj);
+  }
+  overlayLive.add("territory");
+  territoryObj.visible = true;
   addSelectedPowerFx(state);
 
   const pulse = 0.45 + Math.sin(state.time * 4.2) * 0.35;
@@ -1288,14 +1640,14 @@ function syncOverlay(state: GameState): void {
   if (showClaims) {
     for (const tile of state.tiles.values()) {
       if (!isClaimable(state, tile) || !isRevealed(tile)) continue;
-      overlayGroup.add(hexOutline(tile, 0xffd36a, 0.35 + pulse * 0.55, 2.1, HEX_SIZE * 0.9));
+      cachedOutline(`claim:${tile.q},${tile.r}`, tile, 0xffd36a, 0.35 + pulse * 0.55, 2.1, HEX_SIZE * 0.9);
     }
   }
 
   if (state.mode === "wire" || state.mode === "pipe") {
     for (const tile of state.tiles.values()) {
       if (!tile.claimed || !tile.visible) continue;
-      overlayGroup.add(hexOutline(tile, 0x7dd3fc, 0.28, 1.8, HEX_SIZE * 0.98));
+      cachedOutline(`linkgrid:${tile.q},${tile.r}`, tile, 0x7dd3fc, 0.28, 1.8, HEX_SIZE * 0.98);
     }
     const fromId = state.mode === "wire" ? state.wireFromId : state.pipeFromId;
     const from = fromId ? state.structures.get(fromId) : undefined;
@@ -1313,11 +1665,11 @@ function syncOverlay(state: GameState): void {
         ok = true;
       }
       if (fromId && !ok) {
-        overlayGroup.add(hexOutline(tile, 0x334155, 0.22, 1.6, HEX_SIZE * 0.86));
+        cachedOutline(`linkbad:${tile.q},${tile.r}`, tile, 0x334155, 0.22, 1.6, HEX_SIZE * 0.86);
         continue;
       }
       const color = s.id === fromId ? 0xfde68a : s.kind === "extractor" ? 0xffb04a : 0x00f0ff;
-      overlayGroup.add(hexOutline(tile, color, fromId ? 0.98 : 0.72, 2.6, HEX_SIZE * 0.9));
+      cachedOutline(`linkok:${tile.q},${tile.r}`, tile, color, fromId ? 0.98 : 0.72, 2.6, HEX_SIZE * 0.9);
       if (from && s.id !== from.id && ok) {
         const lateral = state.mode === "pipe" ? PIPE_EDGE_LATERAL : 0;
         const lift = state.mode === "pipe" ? 5.1 : 8.6;
@@ -1326,20 +1678,29 @@ function syncOverlay(state: GameState): void {
           const t = (state.time * 0.55 + i / 5) % 1;
           const p = curve.getPointAt(t);
           const ahead = curve.getPointAt(Math.min(1, t + 0.05));
-          const cone = new THREE.Mesh(
-            new THREE.ConeGeometry(1.45, 4.0, 6),
-            new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.98 }),
-          );
+          const cone = cachedObject(`preview-cone:${s.id}:${i}`, () => {
+            const mesh = new THREE.Mesh(
+              new THREE.ConeGeometry(1.45, 4.0, 6),
+              new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.98 }),
+            );
+            return mesh;
+          }) as THREE.Mesh;
           cone.position.copy(p);
           cone.lookAt(ahead);
           cone.rotateX(Math.PI / 2);
-          overlayGroup.add(cone);
         }
-        const preview = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(curve.getPoints(12)),
-          new THREE.LineBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.78 }),
-        );
-        overlayGroup.add(preview);
+        const preview = cachedObject(`preview-line:${s.id}`, () => {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(13 * 3), 3));
+          return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.78 }));
+        }) as THREE.Line;
+        const pts = curve.getPoints(12);
+        const attr = preview.geometry.getAttribute("position") as THREE.BufferAttribute;
+        for (let pi = 0; pi < pts.length; pi++) {
+          const pt = pts[pi]!;
+          attr.setXYZ(pi, pt.x, pt.y, pt.z);
+        }
+        attr.needsUpdate = true;
       }
     }
     if (from) {
@@ -1347,33 +1708,38 @@ function syncOverlay(state: GameState): void {
       if (tile) {
         const pos = hexWorld(from.q, from.r, tileElev(tile));
         const pulse = 0.55 + Math.sin(state.time * 6.4) * 0.35;
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(HEX_SIZE * 0.7, HEX_SIZE * 0.98, 6),
-          new THREE.MeshBasicMaterial({
-            color: 0xfde68a,
-            transparent: true,
-            opacity: pulse,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.rotation.z = Math.PI / 6;
+        const ring = cachedObject("link-from-ring", () => {
+          const mesh = new THREE.Mesh(
+            new THREE.RingGeometry(HEX_SIZE * 0.7, HEX_SIZE * 0.98, 6),
+            new THREE.MeshBasicMaterial({
+              color: 0xfde68a,
+              transparent: true,
+              opacity: pulse,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            }),
+          );
+          mesh.rotation.x = -Math.PI / 2;
+          mesh.rotation.z = Math.PI / 6;
+          return mesh;
+        }) as THREE.Mesh;
+        (ring.material as THREE.MeshBasicMaterial).opacity = pulse;
         ring.position.set(pos.x, pos.y + 3.2, pos.z);
-        overlayGroup.add(ring);
-        const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.7, 1.8, 18, 8, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: 0xfde68a,
-            transparent: true,
-            opacity: 0.34 + pulse * 0.2,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          }),
-        );
+        const beacon = cachedObject("link-from-beacon", () =>
+          new THREE.Mesh(
+            new THREE.CylinderGeometry(0.7, 1.8, 18, 8, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xfde68a,
+              transparent: true,
+              opacity: 0.4,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            }),
+          ),
+        ) as THREE.Mesh;
+        (beacon.material as THREE.MeshBasicMaterial).opacity = 0.34 + pulse * 0.2;
         beacon.position.set(pos.x, pos.y + 14, pos.z);
-        overlayGroup.add(beacon);
       }
     }
   }
@@ -1386,37 +1752,47 @@ function syncOverlay(state: GameState): void {
       const glow = 0.72 + Math.sin(state.time * 5.2 + tile.q) * 0.18;
       const score = generator ? generatorScore(state, state.buildKind, tile) : 0.5;
       const color = generator ? spectrumHex(score) : 0x7af0ff;
-      overlayGroup.add(hexOutline(tile, color, 0.98, 2.4, HEX_SIZE * 0.94));
+      cachedOutline(`build:${tile.q},${tile.r}`, tile, color, 0.98, 2.4, HEX_SIZE * 0.94);
       const tint = hexWorld(tile.q, tile.r, tileElev(tile));
       const lift = generator ? 4.2 : 2.6;
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(HEX_SIZE * 0.74, HEX_SIZE * 0.96, 6),
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: glow,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.rotation.z = Math.PI / 6;
+      const ring = cachedObject(`build-ring:${tile.q},${tile.r}`, () => {
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(HEX_SIZE * 0.74, HEX_SIZE * 0.96, 6),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: glow,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.rotation.z = Math.PI / 6;
+        return mesh;
+      }) as THREE.Mesh;
+      const ringMat = ring.material as THREE.MeshBasicMaterial;
+      ringMat.color.setHex(color);
+      ringMat.opacity = glow;
       ring.position.set(tint.x, tint.y + lift, tint.z);
-      overlayGroup.add(ring);
-      const pad = new THREE.Mesh(
-        new THREE.CircleGeometry(HEX_SIZE * 0.72, 6),
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: generator ? 0.42 + score * 0.28 : 0.28 + glow * 0.12,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      pad.rotation.x = -Math.PI / 2;
-      pad.rotation.z = Math.PI / 6;
+      const pad = cachedObject(`build-pad:${tile.q},${tile.r}`, () => {
+        const mesh = new THREE.Mesh(
+          new THREE.CircleGeometry(HEX_SIZE * 0.72, 6),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.4,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.rotation.z = Math.PI / 6;
+        return mesh;
+      }) as THREE.Mesh;
+      const padMat = pad.material as THREE.MeshBasicMaterial;
+      padMat.color.setHex(color);
+      padMat.opacity = generator ? 0.42 + score * 0.28 : 0.28 + glow * 0.12;
       pad.position.set(tint.x, tint.y + lift - 0.25, tint.z);
-      overlayGroup.add(pad);
     }
   }
 
@@ -1430,7 +1806,7 @@ function syncOverlay(state: GameState): void {
     const tile = state.tiles.get(hexKey(pending.q, pending.r));
     const ok = tile && tile.visible && canPlace(state, state.buildKind, pending) === null;
     if (tile && ok) {
-      overlayGroup.add(hexOutline(tile, 0xfde68a, 0.98, 2.4, HEX_SIZE * 0.96));
+      cachedOutline(`pending:${tile.q},${tile.r}`, tile, 0xfde68a, 0.98, 2.4, HEX_SIZE * 0.96);
       const key = `${state.buildKind}`;
       if (!ghostModel || ghostKey !== key) {
         if (ghostModel) overlayGroup.remove(ghostModel);
@@ -1441,41 +1817,47 @@ function syncOverlay(state: GameState): void {
       const pos = hexWorld(tile.q, tile.r, tileElev(tile));
       ghostModel.position.set(pos.x, pos.y + 2.4 + Math.sin(state.time * 2.4) * 0.8, pos.z);
       overlayGroup.add(ghostModel);
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 3.4, 22, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0x7af0ff,
-          transparent: true,
-          opacity: 0.28,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
+      const beam = cachedObject("pending-beam", () =>
+        new THREE.Mesh(
+          new THREE.CylinderGeometry(1.1, 3.4, 22, 10, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: 0x7af0ff,
+            transparent: true,
+            opacity: 0.28,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        ),
+      ) as THREE.Mesh;
       beam.position.set(pos.x, pos.y + 14, pos.z);
-      overlayGroup.add(beam);
       const def = getDef(state.buildKind);
       const range = def.isTurret ? def.attackRange : def.wireRange;
       if (range > 0) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(range * HEX_SIZE * 1.55, range * HEX_SIZE * 1.68, 48),
-          new THREE.MeshBasicMaterial({
-            color: 0x5ef0ff,
-            transparent: true,
-            opacity: 0.45,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
+        const ring = cachedObject("pending-range", () => {
+          const mesh = new THREE.Mesh(
+            new THREE.RingGeometry(1, 1.08, 48),
+            new THREE.MeshBasicMaterial({
+              color: 0x5ef0ff,
+              transparent: true,
+              opacity: 0.45,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          mesh.rotation.x = -Math.PI / 2;
+          return mesh;
+        }) as THREE.Mesh;
+        ring.scale.setScalar(range * HEX_SIZE * 1.55);
         ring.position.set(pos.x, pos.y + 1.4, pos.z);
-        overlayGroup.add(ring);
       }
     }
   } else if (ghostModel) {
+    overlayGroup.remove(ghostModel);
     ghostModel = null;
     ghostKey = "";
   }
+  endOverlay();
 }
 
 function addSolarBeams(state: GameState): void {
@@ -1490,11 +1872,16 @@ function addSolarBeams(state: GameState): void {
     if (!core) continue;
     const a = structureTop(state, s);
     const b = structureTop(state, core);
-    const beam = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([a, b]),
-      new THREE.LineBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.55 + Math.sin(state.time * 4) * 0.12 }),
-    );
-    overlayGroup.add(beam);
+    const beam = cachedObject(`solar:${s.id}`, () => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.6 }));
+    }) as THREE.Line;
+    const attr = beam.geometry.getAttribute("position") as THREE.BufferAttribute;
+    attr.setXYZ(0, a.x, a.y, a.z);
+    attr.setXYZ(1, b.x, b.y, b.z);
+    attr.needsUpdate = true;
+    (beam.material as THREE.LineBasicMaterial).opacity = 0.55 + Math.sin(state.time * 4) * 0.12;
   }
 }
 
@@ -1507,9 +1894,10 @@ function addClearancePreview(state: GameState): void {
       const tile = state.tiles.get(hexKey(n.q, n.r));
       if (!tile) continue;
       const occupied = Boolean(tile.structureId);
-      overlayGroup.add(hexOutline(tile, occupied || blocked ? 0xfb7185 : 0x4ade80, 1, 2.8, HEX_SIZE * 0.96));
-      overlayGroup.add(hexOutline(tile, occupied || blocked ? 0xf43f5e : 0x86efac, 0.9, 3.4, HEX_SIZE * 0.82));
-      overlayGroup.add(clearanceFill(tile, occupied || blocked ? 0xf43f5e : 0x22c55e));
+      cachedOutline(`clear-a:${tile.q},${tile.r}`, tile, occupied || blocked ? 0xfb7185 : 0x4ade80, 1, 2.8, HEX_SIZE * 0.96);
+      cachedOutline(`clear-b:${tile.q},${tile.r}`, tile, occupied || blocked ? 0xf43f5e : 0x86efac, 0.9, 3.4, HEX_SIZE * 0.82);
+      const fill = cachedObject(`clear-fill:${tile.q},${tile.r}`, () => clearanceFill(tile, occupied || blocked ? 0xf43f5e : 0x22c55e)) as THREE.Mesh;
+      (fill.material as THREE.MeshBasicMaterial).color.setHex(occupied || blocked ? 0xf43f5e : 0x22c55e);
     }
   }
   for (const s of state.structures.values()) {
@@ -1518,7 +1906,7 @@ function addClearancePreview(state: GameState): void {
       const tile = state.tiles.get(hexKey(n.q, n.r));
       if (!tile?.visible) continue;
       if (state.mode === "build" && state.buildKind && !inFusionClearance(state, n) && canPlace(state, state.buildKind, n) === null) continue;
-      overlayGroup.add(hexOutline(tile, 0xfb7185, 0.28, 1.8, HEX_SIZE * 0.88));
+      cachedOutline(`reactor:${tile.q},${tile.r}`, tile, 0xfb7185, 0.28, 1.8, HEX_SIZE * 0.88);
     }
   }
 }
@@ -1541,19 +1929,20 @@ function addWindStreaks(state: GameState): void {
     const pos = hexWorld(tile.q, tile.r, tileElev(tile));
     for (let i = 0; i < (tunnel ? 4 : 3); i++) {
       const drift = ((state.time * (tunnel ? 22 : 14) + i * 6 + tile.q * 3) % 26) - 13;
-      const streak = new THREE.Mesh(
-        new THREE.BoxGeometry(tunnel ? 11 : 7.2, tunnel ? 0.42 : 0.28, tunnel ? 0.42 : 0.28),
-        new THREE.MeshBasicMaterial({
-          color: 0xf0f9ff,
-          transparent: true,
-          opacity: tunnel ? 0.82 : 0.48,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
+      const streak = cachedObject(`wind:${tile.q},${tile.r}:${i}`, () =>
+        new THREE.Mesh(
+          new THREE.BoxGeometry(tunnel ? 11 : 7.2, tunnel ? 0.42 : 0.28, tunnel ? 0.42 : 0.28),
+          new THREE.MeshBasicMaterial({
+            color: 0xf0f9ff,
+            transparent: true,
+            opacity: tunnel ? 0.82 : 0.48,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          }),
+        ),
+      ) as THREE.Mesh;
       streak.position.set(pos.x + ux * drift, pos.y + 8.4 + i * 1.35, pos.z + uz * drift);
       streak.rotation.y = Math.atan2(-uz, ux);
-      overlayGroup.add(streak);
     }
   }
 }
@@ -1585,6 +1974,7 @@ export function render(canvas: HTMLCanvasElement, state: GameState, cam: Camera)
     lastLandmarkSig = landmarkSig;
   }
   applyFogOfWar(state);
+  if (decorSignature(state) !== decorBatchSig) batchStaticDecor(state);
   for (const obj of decor.values()) {
     if (obj.visible) animateModel(obj, state.time, 0.016);
   }
@@ -1713,8 +2103,13 @@ export function pickHex(
   pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, handle.camera);
-  const hits = raycaster.intersectObjects([...hexMeshes.values()], false);
-  if (hits[0]?.object.userData.hex) return hits[0].object.userData.hex as { q: number; r: number };
+  const hits = raycaster.intersectObjects([...tileInstances.values()], false);
+  const hit = hits[0];
+  if (hit && hit.instanceId != null) {
+    const hexes = hit.object.userData.hexes as { q: number; r: number }[] | undefined;
+    const hex = hexes?.[hit.instanceId];
+    if (hex) return hex;
+  }
   const pt = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(groundPlane, pt)) {
     let best: { q: number; r: number } | null = null;

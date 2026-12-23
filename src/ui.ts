@@ -1004,21 +1004,25 @@ function fillInspect(state: GameState): void {
       refs.inspectChips.dataset.key = "";
       fillHpBar(structure.kind === "hq" ? state.hqHp : structure.hp, structure.kind === "hq" ? state.hqMaxHp : structure.maxHp);
       refs.inspectTiers.hidden = false;
-      if (structure.kind === "hq") {
-        refs.inspectTiers.replaceChildren(
-          ...[1, 2, 3, 4].map((n) => {
-            const pip = el("span", `hv-tier hv-tier-${Math.min(3, n)}${n === state.hqTier ? " is-on" : n < state.hqTier ? " is-done" : ""}`, `T${n}`);
-            return pip;
-          }),
-        );
-      } else {
-        const current = structure.tier >= 2 ? 3 : structure.tier >= 1 ? 2 : 1;
-        refs.inspectTiers.replaceChildren(
-          ...[1, 2, 3].map((n) => {
-            const pip = el("span", `hv-tier hv-tier-${n}${n === current ? " is-on" : n < current ? " is-done" : ""}`, `T${n}`);
-            return pip;
-          }),
-        );
+      const tierKey = structure.kind === "hq" ? `hq:${state.hqTier}` : `${structure.id}:${structure.tier}`;
+      if (refs.inspectTiers.dataset.key !== tierKey) {
+        refs.inspectTiers.dataset.key = tierKey;
+        if (structure.kind === "hq") {
+          refs.inspectTiers.replaceChildren(
+            ...[1, 2, 3, 4].map((n) => {
+              const pip = el("span", `hv-tier hv-tier-${Math.min(3, n)}${n === state.hqTier ? " is-on" : n < state.hqTier ? " is-done" : ""}`, `T${n}`);
+              return pip;
+            }),
+          );
+        } else {
+          const current = structure.tier >= 2 ? 3 : structure.tier >= 1 ? 2 : 1;
+          refs.inspectTiers.replaceChildren(
+            ...[1, 2, 3].map((n) => {
+              const pip = el("span", `hv-tier hv-tier-${n}${n === current ? " is-on" : n < current ? " is-done" : ""}`, `T${n}`);
+              return pip;
+            }),
+          );
+        }
       }
     } else {
       refs.inspectChips.hidden = true;
@@ -1220,10 +1224,14 @@ function syncFloats(state: GameState, cam: Camera): void {
     }
     node.className = `hv-tip${badge.ok ? "" : " is-bad"}`;
     node.style.transform = `translate(${badge.x}px, ${badge.y}px) translate(-50%, -120%)`;
-    node.replaceChildren();
-    if (badge.icon) node.append(icon(badge.icon));
-    node.append(document.createTextNode(badge.label));
-    if (badge.costIron != null) node.append(payNode(costBits(badge.costIron, badge.costCrystal ?? 0)));
+    const floatKey = `${badge.icon ?? ""}|${badge.label}|${badge.costIron ?? ""}|${badge.costCrystal ?? ""}`;
+    if (node.dataset.key !== floatKey) {
+      node.dataset.key = floatKey;
+      node.replaceChildren();
+      if (badge.icon) node.append(icon(badge.icon));
+      node.append(document.createTextNode(badge.label));
+      if (badge.costIron != null) node.append(payNode(costBits(badge.costIron, badge.costCrystal ?? 0)));
+    }
   }
   for (const [id, node] of floatNodes) {
     if (!live.has(id)) {
@@ -1984,8 +1992,12 @@ export function sync(state: GameState, cam: Camera): void {
     setMenuOpen(false);
   }
   setClass(refs.root, "is-locked", locked);
-  refs.speedBtn.replaceChildren(icon("speed"), el("span", undefined, `${state.speed === 2 ? 2 : 1}x`));
-  refs.speedBtn.setAttribute("aria-label", `Speed ${state.speed}x`);
+  const speedLabel = `${state.speed === 2 ? 2 : 1}x`;
+  if (refs.speedBtn.dataset.speed !== speedLabel) {
+    refs.speedBtn.dataset.speed = speedLabel;
+    refs.speedBtn.replaceChildren(icon("speed"), el("span", undefined, speedLabel));
+    refs.speedBtn.setAttribute("aria-label", `Speed ${state.speed}x`);
+  }
 
   for (const [mode, button] of refs.modes) {
     const on = mode === "wire" ? state.mode === "wire" || state.mode === "pipe" : drawerOpen && state.mode === "build";
@@ -2045,7 +2057,10 @@ export function sync(state: GameState, cam: Camera): void {
     refs.confirmBtn.hidden = state.mode !== "build" || !pendingHex;
     if (pendingHex && state.buildKind) {
       const def = getDef(state.buildKind);
-      refs.confirmBtn.replaceChildren(document.createTextNode("BUILD"));
+      if (refs.confirmBtn.dataset.label !== "BUILD") {
+        refs.confirmBtn.dataset.label = "BUILD";
+        refs.confirmBtn.replaceChildren(document.createTextNode("BUILD"));
+      }
       const tile = state.pendingBuildHex ? state.tiles.get(hexKey(state.pendingBuildHex.q, state.pendingBuildHex.r)) : undefined;
       const badges = synergyBadges(state.buildKind, tile);
       const chips: HTMLElement[] = badges.map((text) => {
@@ -2083,7 +2098,10 @@ export function sync(state: GameState, cam: Camera): void {
               ? `${WIRE_TIERS[state.wireTier].short} · ●`
               : WIRE_TIERS[state.wireTier].short
             : "";
-      refs.confirmBadges.replaceChildren(...(status ? [el("span", "hv-synergy", status)] : []));
+      if (refs.confirmBadges.dataset.key !== `status:${status}`) {
+        refs.confirmBadges.dataset.key = `status:${status}`;
+        refs.confirmBadges.replaceChildren(...(status ? [el("span", "hv-synergy", status)] : []));
+      }
       refs.confirmBadges.hidden = !status;
     }
   } else {
