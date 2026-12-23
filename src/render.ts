@@ -3,7 +3,7 @@ import { canPlace, effectiveRange, fusionClearanceBlocked, getDef, inFusionClear
 import { canPipe, isPipeEndpoint } from "./economy";
 import { isClaimable } from "./game";
 import { canWire } from "./power";
-import { HEX_DIRS, hexCorners, hexKey, hexNeighbors, hexToPixel, pixelToHex } from "./hex";
+import { HEX_DIRS, hexCorners, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, PIPE_EDGE_LATERAL, pixelToHex } from "./hex";
 import {
   generatorScore,
   isGeneratorKind,
@@ -351,6 +351,37 @@ function catenaryPoints(a: THREE.Vector3, b: THREE.Vector3, sag: number, segs = 
   return pts;
 }
 
+function tileSurfaceY(state: GameState, s: Structure): number {
+  const tile = state.tiles.get(hexKey(s.q, s.r));
+  return hexWorld(s.q, s.r, tileElev(tile)).y;
+}
+
+/** Cable path on each tile rim, aimed at the other structure. */
+function linkEdgeCurve(
+  state: GameState,
+  sa: Structure,
+  sb: Structure,
+  lift: number,
+  sag: number,
+  lateral = 0,
+): THREE.CatmullRomCurve3 {
+  const pa = hexToPixel(sa.q, sa.r);
+  const pb = hexToPixel(sb.q, sb.r);
+  const route = linkEdgeRoute(pa.x, pa.y, pb.x, pb.y, HEX_SIZE, lateral);
+  const pts = route.map((p, i) => {
+    const t = route.length <= 1 ? 0 : i / (route.length - 1);
+    const hex = pixelToHex(p.x, p.y);
+    const tile = state.tiles.get(hexKey(hex.q, hex.r));
+    const y = hexWorld(hex.q, hex.r, tileElev(tile)).y + lift - Math.sin(Math.PI * t) * sag;
+    return new THREE.Vector3(p.x, y, p.y);
+  });
+  if (pts.length < 2) {
+    const fallback = pts[0] ?? new THREE.Vector3(pa.x, tileSurfaceY(state, sa) + lift, pa.y);
+    pts.push(fallback.clone(), fallback.clone());
+  }
+  return new THREE.CatmullRomCurve3(pts);
+}
+
 function syncStructures(state: GameState): void {
   const live = new Set<string>();
   for (const s of state.structures.values()) {
@@ -665,16 +696,12 @@ function syncCables(state: GameState): void {
     const sa = state.structures.get(w.a);
     const sb = state.structures.get(w.b);
     if (!sa || !sb) continue;
-    const a = structureTop(state, sa);
-    const b = structureTop(state, sb);
-    const sag = 6 + a.distanceTo(b) * 0.04;
-    const pts = catenaryPoints(a, b, sag);
-    const curve = new THREE.CatmullRomCurve3(pts);
+    const curve = linkEdgeCurve(state, sa, sb, 8.6, 1.6);
     const radius = w.tier === 3 ? 1.85 : w.tier === 2 ? 1.5 : 1.2;
     const selected = state.selectedWireId === w.id;
     const coreGeo = new THREE.TubeGeometry(curve, 22, selected ? radius * 1.55 : radius, 6, false);
     const haloGeo = new THREE.TubeGeometry(curve, 22, selected ? radius * 5.2 : radius * 2.35, 8, false);
-    const hitGeo = new THREE.TubeGeometry(curve, 18, 8.4, 8, false);
+    const hitGeo = new THREE.TubeGeometry(curve, 18, 5.2, 8, false);
     let group = wireMeshes.get(w.id);
     if (!group) {
       group = new THREE.Group();
@@ -810,14 +837,10 @@ function syncCables(state: GameState): void {
     const sa = state.structures.get(p.a);
     const sb = state.structures.get(p.b);
     if (!sa || !sb) continue;
-    const a = structureTop(state, sa);
-    const b = structureTop(state, sb);
-    a.y -= 4;
-    b.y -= 4;
-    const curve = new THREE.CatmullRomCurve3(catenaryPoints(a, b, 4 + a.distanceTo(b) * 0.03));
+    const curve = linkEdgeCurve(state, sa, sb, 5.1, 1.1, PIPE_EDGE_LATERAL);
     const selected = state.selectedPipeId === p.id;
     const geo = new THREE.TubeGeometry(curve, 14, selected ? 1.35 : 0.9, 5, false);
-    const hitGeo = new THREE.TubeGeometry(curve, 12, 7.6, 6, false);
+    const hitGeo = new THREE.TubeGeometry(curve, 12, 4.8, 6, false);
     let mesh = pipeMeshes.get(p.id);
     if (mesh) {
       mesh.geometry.dispose();
@@ -882,11 +905,9 @@ function syncCables(state: GameState): void {
       mesh.visible = false;
       continue;
     }
-    const a = structureTop(state, sa);
-    const b = structureTop(state, sb);
+    const curve = linkEdgeCurve(state, sa, sb, 8.6, 1.6);
     const t = ((pulse.t % 1) + 1) % 1;
-    const p = a.clone().lerp(b, t);
-    p.y -= Math.sin(Math.PI * t) * (6 + a.distanceTo(b) * 0.04);
+    const p = curve.getPointAt(t);
     mesh.visible = true;
     mesh.position.copy(p);
     const pal = wirePalette(wire.tier);
@@ -897,9 +918,7 @@ function syncCables(state: GameState): void {
     mesh.scale.set(0.85 * pulseScale, 0.85 * pulseScale, 1.85 * pulseScale);
     const look = t + (pulse.speed >= 0 ? 0.04 : -0.04);
     const t2 = Math.max(0, Math.min(1, look));
-    const p2 = a.clone().lerp(b, t2);
-    p2.y -= Math.sin(Math.PI * t2) * (6 + a.distanceTo(b) * 0.04);
-    mesh.lookAt(p2);
+    mesh.lookAt(curve.getPointAt(t2));
   }
 }
 
@@ -1300,25 +1319,24 @@ function syncOverlay(state: GameState): void {
       const color = s.id === fromId ? 0xfde68a : s.kind === "extractor" ? 0xffb04a : 0x00f0ff;
       overlayGroup.add(hexOutline(tile, color, fromId ? 0.98 : 0.72, 2.6, HEX_SIZE * 0.9));
       if (from && s.id !== from.id && ok) {
-        const a = structureTop(state, from);
-        const b = structureTop(state, s);
-        const dir = b.clone().sub(a);
-        const len = dir.length() || 1;
-        dir.multiplyScalar(1 / len);
+        const lateral = state.mode === "pipe" ? PIPE_EDGE_LATERAL : 0;
+        const lift = state.mode === "pipe" ? 5.1 : 8.6;
+        const curve = linkEdgeCurve(state, from, s, lift, state.mode === "pipe" ? 1.1 : 1.6, lateral);
         for (let i = 1; i <= 4; i++) {
-          const t = ((state.time * 0.55 + i / 5) % 1);
-          const p = a.clone().lerp(b, t);
+          const t = (state.time * 0.55 + i / 5) % 1;
+          const p = curve.getPointAt(t);
+          const ahead = curve.getPointAt(Math.min(1, t + 0.05));
           const cone = new THREE.Mesh(
             new THREE.ConeGeometry(1.45, 4.0, 6),
             new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.98 }),
           );
           cone.position.copy(p);
-          cone.lookAt(p.clone().add(dir));
+          cone.lookAt(ahead);
           cone.rotateX(Math.PI / 2);
           overlayGroup.add(cone);
         }
         const preview = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([a, b]),
+          new THREE.BufferGeometry().setFromPoints(curve.getPoints(12)),
           new THREE.LineBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.78 }),
         );
         overlayGroup.add(preview);

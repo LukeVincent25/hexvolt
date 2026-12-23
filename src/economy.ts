@@ -1,6 +1,6 @@
 import { canPlace, getDef, needsBranch, refreshSolarMegas, sellValue, upgradeCost } from "./buildings";
 import { structureUpgradeNeed } from "./hqProgress";
-import { dist, hexDist, hexKey, hexNeighbors, hexToPixel, inMap, uid } from "./hex";
+import { dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, inMap, linkEdgeRoute, PIPE_EDGE_LATERAL, uid } from "./hex";
 import { disconnectWire } from "./power";
 import { claimLandmarkReward } from "./terrain";
 import { profileFor } from "./upgrades";
@@ -14,6 +14,7 @@ import {
   type Structure,
   type StructureKind,
   type TurretBranch,
+  HEX_SIZE,
 } from "./types";
 
 const HQ_ID = "hq";
@@ -39,22 +40,6 @@ function alreadyPiped(state: GameState, a: string, b: string): boolean {
 function pipeLinkRange(sa: Structure, sb: Structure): number {
   if (sa.kind === "pylon" || sb.kind === "pylon") return PYLON_PIPE_RANGE;
   return Math.max(pipeRangeFor(sa), pipeRangeFor(sb));
-}
-
-function distPointToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  if (len2 <= 1e-8) return dist(px, py, ax, ay);
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return dist(px, py, ax + t * dx, ay + t * dy);
 }
 
 function pipePathToHq(state: GameState, startId: string): string[] | null {
@@ -331,7 +316,8 @@ export function hitPipe(
     if (!sa || !sb) continue;
     const pa = hexToPixel(sa.q, sa.r);
     const pb = hexToPixel(sb.q, sb.r);
-    const d = distPointToSegment(wx, wy, pa.x, pa.y, pb.x, pb.y);
+    const route = linkEdgeRoute(pa.x, pa.y, pb.x, pb.y, HEX_SIZE, PIPE_EDGE_LATERAL);
+    const d = distToPolyline(wx, wy, route);
     if (d > maxDist) continue;
     if (best && d >= best.d) continue;
     const da = dist(wx, wy, pa.x, pa.y);

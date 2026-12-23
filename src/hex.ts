@@ -90,6 +90,134 @@ export function hexCorners(cx: number, cy: number, size = HEX_SIZE): { x: number
   return pts;
 }
 
+/** Point on a pointy-top hex rim, from the tile center toward a target. */
+export function hexBoundaryPoint(
+  cx: number,
+  cy: number,
+  tx: number,
+  ty: number,
+  size = HEX_SIZE,
+  scale = 1,
+): { x: number; y: number } {
+  const dx = tx - cx;
+  const dy = ty - cy;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { x: cx, y: cy };
+  const ux = dx / len;
+  const uy = dy / len;
+  const apothem = size * (Math.sqrt(3) / 2) * scale;
+  let maxDot = 0;
+  for (let i = 0; i < 6; i++) {
+    const ang = (Math.PI / 3) * i;
+    const d = ux * Math.cos(ang) + uy * Math.sin(ang);
+    if (d > maxDot) maxDot = d;
+  }
+  const rim = maxDot > 1e-6 ? apothem / maxDot : apothem;
+  return { x: cx + ux * rim, y: cy + uy * rim };
+}
+
+function hexLine(a: Hex, b: Hex): Hex[] {
+  const n = hexDist(a, b);
+  const out: Hex[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = n === 0 ? 0 : i / n;
+    out.push(hexRound(a.q + (b.q - a.q) * t + 1e-6, a.r + (b.r - a.r) * t + 1e-6));
+  }
+  return out;
+}
+
+/**
+ * Wire/pipe path that stays on tile rims and aims along the link direction.
+ * Adjacent links are a short stub on the shared edge. Longer links skirt the
+ * rim of each crossed tile so the tile center stays free to tap.
+ */
+export function linkEdgeRoute(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  size = HEX_SIZE,
+  lateral = 0,
+): { x: number; y: number }[] {
+  const portA = hexBoundaryPoint(ax, ay, bx, by, size, 0.98);
+  const portB = hexBoundaryPoint(bx, by, ax, ay, size, 0.98);
+  let pts: { x: number; y: number }[] = [portA, portB];
+  const gap = Math.hypot(portB.x - portA.x, portB.y - portA.y);
+  if (gap < size * 0.55) {
+    const mx = (portA.x + portB.x) / 2;
+    const my = (portA.y + portB.y) / 2;
+    let dx = bx - ax;
+    let dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const half = size * 0.36;
+    pts = [
+      { x: mx - dx * half, y: my - dy * half },
+      { x: mx + dx * half, y: my + dy * half },
+    ];
+  } else {
+    const start = pixelToHex(ax, ay, size);
+    const end = pixelToHex(bx, by, size);
+    const line = hexLine(start, end);
+    if (line.length > 2) {
+      let dx = bx - ax;
+      let dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      const px = -dy;
+      const py = dx;
+      const skirt = size * 0.92;
+      pts = [portA];
+      for (let i = 1; i < line.length - 1; i++) {
+        const hex = line[i]!;
+        const c = hexToPixel(hex.q, hex.r, size);
+        pts.push({ x: c.x + px * skirt, y: c.y + py * skirt });
+      }
+      pts.push(portB);
+    }
+  }
+  if (lateral !== 0 && pts.length >= 2) {
+    const first = pts[0]!;
+    const last = pts[pts.length - 1]!;
+    let dx = last.x - first.x;
+    let dy = last.y - first.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const px = (-dy / len) * lateral;
+    const py = (dx / len) * lateral;
+    pts = pts.map((p) => ({ x: p.x + px, y: p.y + py }));
+  }
+  return pts;
+}
+
+export function distToPolyline(
+  px: number,
+  py: number,
+  pts: { x: number; y: number }[],
+): number {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    let d: number;
+    if (len2 <= 1e-8) d = Math.hypot(px - a.x, py - a.y);
+    else {
+      const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2));
+      d = Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+    }
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+export const WIRE_HIT_RADIUS = 11;
+export const PIPE_HIT_RADIUS = 9;
+export const PIPE_EDGE_LATERAL = 3.2;
+
 export function inMap(h: Hex, radius: number): boolean {
   return hexDist(h, { q: 0, r: 0 }) <= radius;
 }

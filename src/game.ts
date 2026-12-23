@@ -29,7 +29,7 @@ import {
   updateEconomy,
   upgradeStructure,
 } from "./economy";
-import { hexKey, hexNeighbors, hexToPixel, uid } from "./hex";
+import { hexKey, hexNeighbors, hexToPixel, PIPE_HIT_RADIUS, uid, WIRE_HIT_RADIUS } from "./hex";
 import { addHqCharge, hqGenWatts, tickHqCharge, wireUnlocked } from "./hqProgress";
 import { recomputeVision } from "./vision";
 import {
@@ -403,8 +403,8 @@ export function handleTapHex(
     const center = hexToPixel(hex.q, hex.r);
     const nearStructure = Boolean(tile.structureId) && Math.hypot(pix.x - center.x, pix.y - center.y) < 11;
     if (!nearStructure) {
-      const wire2 = hitWire(state, pix.x, pix.y, 22);
-      const pipe2 = hitPipe(state, pix.x, pix.y, 20);
+      const wire2 = hitWire(state, pix.x, pix.y, WIRE_HIT_RADIUS);
+      const pipe2 = hitPipe(state, pix.x, pix.y, PIPE_HIT_RADIUS);
       let chosen: "wire" | "pipe" | null = null;
       if (wireHit && pipeHit) chosen = (pipeHit.dist ?? 0) <= (wireHit.dist ?? 0) ? "pipe" : "wire";
       else if (pipeHit) chosen = "pipe";
@@ -452,8 +452,8 @@ export function handleTapHex(
     const center = hexToPixel(hex.q, hex.r);
     const nearStructure = Boolean(tile.structureId) && Math.hypot(pix.x - center.x, pix.y - center.y) < 12;
     if (!nearStructure) {
-      const hit = wireHit ?? hitWire(state, pix.x, pix.y, 18);
-      const pipe = pipeHit ?? hitPipe(state, pix.x, pix.y, 16);
+      const hit = wireHit ?? hitWire(state, pix.x, pix.y, WIRE_HIT_RADIUS);
+      const pipe = pipeHit ?? hitPipe(state, pix.x, pix.y, PIPE_HIT_RADIUS);
       if (hit && (!pipe || (hit.dist ?? 0) <= (pipe.dist ?? 99))) {
         if (!reverseWire(state, hit.wireId)) return "Missing wire";
         state.selectedWireId = hit.wireId;
