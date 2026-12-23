@@ -343,7 +343,7 @@ button:disabled {
   position: absolute;
   top: calc(var(--safe-t) + var(--hud-h) + 8px);
   right: calc(var(--safe-r) + 8px);
-  width: 148px;
+  width: 168px;
   padding: 6px;
   border-radius: 12px;
   display: none;
@@ -1358,6 +1358,65 @@ button:disabled {
 
 .hv-onboard.is-on,
 .hv-end.is-on { display: flex; }
+
+.hv-start {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-t) + 16px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px);
+  background: #070b12;
+  pointer-events: auto;
+  z-index: 42;
+}
+
+.hv-start.is-on { display: flex; }
+
+.hv-root.is-menu .hv-hud,
+.hv-root.is-menu .hv-dock,
+.hv-root.is-menu .hv-intel,
+.hv-root.is-menu .hv-zoom,
+.hv-root.is-menu .hv-hqbar,
+.hv-root.is-menu .hv-menu {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hv-start-card { width: min(100%, 380px); }
+
+.hv-start-actions,
+.hv-save-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hv-start-actions .hv-btn,
+.hv-save-list .hv-btn,
+.hv-end-actions .hv-btn {
+  min-height: 48px;
+  width: 100%;
+}
+
+.hv-end-actions {
+  flex-direction: column;
+}
+
+.hv-save-slot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+}
+
+.hv-save-slot span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .hv-card {
   width: min(100%, 360px);

@@ -38,7 +38,21 @@ import { tryFireSpecial } from "./combat";
 import { spawnEnemy } from "./enemies";
 import type { EnemyKind } from "./types";
 import { connectWire, solveGrid } from "./power";
-import { collapseChrome, mount, openPlacedInfo, openTerrainInfo, readingOverlayOpen, setMutedUi, showToast, sync } from "./ui";
+import { latestSave, loadSave, writeSave, type SaveSlot } from "./save";
+import {
+  beginOnboarding,
+  collapseChrome,
+  hideStartMenu,
+  mount,
+  openPlacedInfo,
+  openTerrainInfo,
+  readingOverlayOpen,
+  setMutedUi,
+  showStartMenu,
+  showToast,
+  startMenuOpen,
+  sync,
+} from "./ui";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const uiRoot = document.querySelector<HTMLElement>("#ui")!;
@@ -50,6 +64,41 @@ const audio = createAudio();
 let last = performance.now();
 let brownoutLatch = false;
 let overloadLatch = false;
+let runActive = false;
+let lastAutosave = 0;
+
+function resetCamera(): void {
+  cam.x = 0;
+  cam.y = 0;
+  cam.zoom = 0.78;
+  cam.zoomTarget = 0.78;
+}
+
+function beginRun(next: GameState, camera?: { x: number; y: number; zoom: number }): void {
+  state = next;
+  if (camera) {
+    cam.x = camera.x;
+    cam.y = camera.y;
+    cam.zoom = camera.zoom;
+    cam.zoomTarget = camera.zoom;
+  } else {
+    resetCamera();
+  }
+  runActive = true;
+  hideStartMenu();
+  collapseChrome();
+  clearSelection(state);
+}
+
+function autosave(): void {
+  if (!runActive) return;
+  writeSave("auto", state, cam);
+  lastAutosave = performance.now();
+}
+
+function asSlot(slot: string): SaveSlot | null {
+  return slot === "auto" || slot === "1" || slot === "2" || slot === "3" ? slot : null;
+}
 
 function boot(): void {
   resizeCanvas(canvas);
@@ -73,13 +122,67 @@ function boot(): void {
     },
     onNewMap: () => {
       audio.play("tap");
-      state = createGame();
-      cam.x = 0;
-      cam.y = 0;
+      beginRun(createGame());
+      beginOnboarding();
     },
     onRetry: () => {
       audio.play("tap");
-      state = createGame(state.seed);
+      beginRun(createGame(state.seed));
+    },
+    onNewGame: () => {
+      audio.play("tap");
+      beginRun(createGame());
+      beginOnboarding();
+    },
+    onContinue: () => {
+      const latest = latestSave();
+      if (!latest) {
+        audio.play("deny");
+        return;
+      }
+      const loaded = loadSave(latest.slot);
+      if (!loaded) {
+        audio.play("deny");
+        showToast("Save could not be loaded");
+        return;
+      }
+      audio.play("tap");
+      beginRun(loaded.state, loaded.cam);
+    },
+    onLoadSlot: (slot) => {
+      const id = asSlot(slot);
+      const loaded = id ? loadSave(id) : null;
+      if (!loaded) {
+        audio.play("deny");
+        showToast("That slot is empty");
+        return;
+      }
+      audio.play("tap");
+      beginRun(loaded.state, loaded.cam);
+    },
+    onSaveSlot: (slot) => {
+      const id = asSlot(slot);
+      if (!id || !runActive) {
+        audio.play("deny");
+        return;
+      }
+      const meta = writeSave(id, state, cam);
+      if (!meta) {
+        audio.play("deny");
+        showToast("Could not save");
+        return;
+      }
+      if (id !== "auto") writeSave("auto", state, cam);
+      audio.play("tap");
+      showToast(id === "auto" ? "Autosaved" : `Saved to slot ${id}`);
+      hideStartMenu();
+    },
+    onMainMenu: () => {
+      audio.play("tap");
+      autosave();
+      runActive = false;
+      collapseChrome();
+      showStartMenu();
     },
     onMute: () => {
       audio.unlock();
@@ -328,6 +431,10 @@ function boot(): void {
 
   window.addEventListener("resize", () => resizeCanvas(canvas));
   window.addEventListener("orientationchange", () => setTimeout(() => resizeCanvas(canvas), 80));
+  window.addEventListener("pagehide", () => autosave());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") autosave();
+  });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => undefined);
@@ -358,7 +465,8 @@ function frame(now: number): void {
   const prevKills = state.kills;
   const prevProj = state.projectiles.length;
   const readingPause = state.phase === "prep" && readingOverlayOpen() && state.pendingUnlocks.length === 0;
-  if (!readingPause) tick(state, dt);
+  if (runActive && !startMenuOpen() && !readingPause) tick(state, dt);
+  if (runActive && !startMenuOpen() && performance.now() - lastAutosave > 8000) autosave();
   if (Array.isArray(state.sfx) && state.sfx.length) {
     for (const name of state.sfx) audio.play(name as Parameters<typeof audio.play>[0]);
     state.sfx.length = 0;
@@ -445,11 +553,7 @@ window.__hexvolt = {
   getState: () => state,
   getCam: () => cam,
   newMap: (seed?: number) => {
-    state = createGame(seed);
-    cam.x = 0;
-    cam.y = 0;
-    cam.zoom = 0.78;
-    cam.zoomTarget = 0.78;
+    beginRun(createGame(seed));
   },
   setZoom: (z: number) => {
     cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));

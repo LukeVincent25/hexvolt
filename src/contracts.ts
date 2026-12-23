@@ -124,6 +124,11 @@ export interface UiHandlers {
   onBuild(kind: StructureKind): void;
   onNewMap(): void;
   onRetry(): void;
+  onContinue?(): void;
+  onLoadSlot?(slot: string): void;
+  onSaveSlot?(slot: string): void;
+  onMainMenu?(): void;
+  onNewGame?(): void;
   onMute(): void;
   onZoom(delta: number): void;
   onUpgrade(): void;
