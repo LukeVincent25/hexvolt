@@ -1,5 +1,5 @@
 import { branchChoices, drawWatts, genWatts, getDef, upgradeCost } from "./buildings";
-import { canAffordHqTier, formatKJ, nextHqCost, nextHqThreshold } from "./hqProgress";
+import { formatKJ, nextHqThreshold } from "./hqProgress";
 import { branchPreview, profileFor, upgradePreview } from "./upgrades";
 import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar } from "./powerHud";
 import { formatWatts, hexKey } from "./hex";
@@ -17,7 +17,7 @@ import {
   type WireTier,
 } from "./types";
 
-export type InfoCategory = "generators" | "utility" | "extractor" | "turrets" | "core" | "wire" | "enemy";
+export type InfoCategory = "generators" | "utility" | "extractor" | "conveyors" | "turrets" | "core" | "wire" | "enemy";
 
 export interface InfoCardModel {
   icon: string;
@@ -59,12 +59,15 @@ const CATEGORY_OF: Record<StructureKind, InfoCategory> = {
   emp: "turrets",
   flak: "turrets",
   missile: "turrets",
+  conveyor: "conveyors",
+  merger: "conveyors",
 };
 
 const CATEGORY_LABEL: Record<InfoCategory, string> = {
   generators: "Generators",
   utility: "Utility",
   extractor: "Extractor",
+  conveyors: "Conveyors",
   turrets: "Turrets",
   core: "Command",
   wire: "Wire",
@@ -107,9 +110,11 @@ const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
   tidal: "Must sit on a river hex. Output follows current, rapids, and channel pinch.",
   nuclear:
     "Top-tier plant. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
-  pylon: "Extends wire and pipe range. Draws 5 W to stay live.",
+  pylon: "Extends wire range. Draws 5 W to stay live.",
+  conveyor: "Place on a claimed hex, then set one input side and one output side. Ore rides the belt toward HQ.",
+  merger: "Later belt junction. Set two input sides and one output so two conveyor lines can join.",
   capacitor: "Stores surplus joules to ride out a brownout.",
-  extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W.",
+  extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W. Ore needs a conveyor route to HQ.",
   relay: "Adjacent turrets fire faster while this relay is powered. Draws 18 W.",
   radar: "Pushes fog of war back around its hex while powered. Draws 12 W.",
   refinery: "Adjacent extractors yield more ore while this refinery is powered. Draws 28 W.",
@@ -156,12 +161,7 @@ function upgradeSummary(s: Structure, state?: GameState): string {
       state.hqChargeRateW > 0.5
         ? `+${Math.round(state.hqChargeRateW)} W charging`
         : "0 W · grid at capacity";
-    const cost = nextHqCost(state.hqTier);
-    const stock = cost
-      ? canAffordHqTier(state)
-        ? "Upgrade stock is ready."
-        : "The next tier also needs iron, crystal, and rare cores once the charge is full."
-      : "The core is at maximum tier.";
+    const stock = need === null ? "The core is at maximum tier." : "A full core charge raises the base tier.";
     return `Base Tier ${state.hqTier} · ${charge} · ${rate}. Surplus Watts fill the core. ${stock}`;
   }
   const cost = upgradeCost(s);

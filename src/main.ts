@@ -18,6 +18,7 @@ import {
   tryDeleteSelectedWire,
   tryExpandSelected,
   tryPipeSelectedExtractor,
+  beginBeltEdit,
   trySellSelected,
   tryUpgradeSelected,
   tryUpgradeWire,
@@ -152,7 +153,8 @@ function boot(): void {
       }
       if (msg?.includes("online")) {
         collapseChrome();
-        clearSelection(state);
+        const placed = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
+        if (!placed || (placed.kind !== "conveyor" && placed.kind !== "merger")) clearSelection(state);
       }
     },
     onCancelBuild: () => {
@@ -186,6 +188,13 @@ function boot(): void {
       if (msg) {
         showToast(msg);
         audio.play(msg.includes("locked") ? "wire" : "deny");
+      }
+    },
+    onBeltPort: (port) => {
+      const msg = beginBeltEdit(state, port);
+      if (msg) {
+        showToast(msg);
+        audio.play(/Tap/.test(msg) ? "chirp" : "deny");
       }
     },
     onSpecial: () => {

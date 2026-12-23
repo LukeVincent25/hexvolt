@@ -43,6 +43,25 @@ export const BUILD_ICONS: Record<string, string> = {
     <path d="M5.2 9.2v5.6M12.2 9.2v5.6" stroke="#fde68a" stroke-width="1.2"/>
     <circle cx="8.6" cy="12" r="1.3" fill="#fff7d6"/>
   </svg>`,
+  catConveyors: `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4z" fill="#3f4a3a"/>
+    <path d="M12 5.4 17.8 8.6v6.8L12 18.6 6.2 15.4V8.6z" fill="#1f2933"/>
+    <path d="M7.4 12h9.2" stroke="#fbbf24" stroke-width="1.6"/>
+    <path d="M13.6 9.6 16.6 12l-3 2.4" fill="none" stroke="#fde68a" stroke-width="1.5"/>
+    <circle cx="8.2" cy="12" r="1.1" fill="#34d399"/>
+  </svg>`,
+  conveyor: `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4z" fill="#3f4a3a"/>
+    <rect x="6.2" y="10.4" width="11.6" height="3.2" rx="1" fill="#111827"/>
+    <path d="M8 12h6.4" stroke="#fbbf24" stroke-width="1.5"/>
+    <path d="M13.2 10.2 16.2 12l-3 1.8" fill="#fde68a"/>
+  </svg>`,
+  merger: `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 2.8 20.2 7.4v9.2L12 21.2 3.8 16.6V7.4z" fill="#3f4a3a"/>
+    <path d="M7 8.4 12 12 7 15.6" stroke="#34d399" stroke-width="1.5" fill="none"/>
+    <path d="M12 12h5.4" stroke="#fbbf24" stroke-width="1.6"/>
+    <path d="M15.2 10.2 18.2 12l-3 1.8" fill="#fde68a"/>
+  </svg>`,
   catTurrets: `<svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="4.2" y="13.4" width="10.4" height="6.2" rx="1.6" fill="#9f1239"/>
     <rect x="6.2" y="10.2" width="8.2" height="4.2" rx="1.2" fill="#e11d48"/>

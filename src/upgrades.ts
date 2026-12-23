@@ -100,7 +100,7 @@ const PROFILES: Record<StructureKind, ProfileRow> = {
   extractor: {
     t1: util("Ore Extractor", "Single bore", 40, 1, 3),
     t2: util("Dual-Bore Drill", "Bonus rare/charged ore pulses", 75, 1.25, 3),
-    t3a: util("Refinery Head", "Refined packets worth more down the pipe", 120, 1.45, 3),
+    t3a: util("Refinery Head", "Refined packets worth more on the belt", 120, 1.45, 3),
   },
   pylon: {
     t1: util("Relay Pylon", "Links the local grid", 5, 1, 4, 0, 0),
@@ -111,6 +111,16 @@ const PROFILES: Record<StructureKind, ProfileRow> = {
     t1: util("Capacitor Bank", "Stores surplus joules", 0, 1, 3, 1800),
     t2: util("Discharge Bank", "Faster discharge and a larger buffer", 10, 1, 4, 2600),
     t3a: util("Surge Shield Bank", "Surge-shields the local grid", 18, 1, 5, 3400),
+  },
+  conveyor: {
+    t1: util("Conveyor Belt", "One input, one output", 0, 1, 1),
+    t2: util("Fast Belt", "Ore rides faster", 0, 1, 1),
+    t3a: util("Express Belt", "High-speed ore haul", 0, 1, 1),
+  },
+  merger: {
+    t1: util("Conveyor Merger", "Two inputs, one output", 0, 1, 2),
+    t2: util("Fast Merger", "Quicker merge and haul", 0, 1, 2),
+    t3a: util("Express Merger", "High-speed dual intake", 0, 1, 2),
   },
 };
 

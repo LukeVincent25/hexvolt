@@ -42,9 +42,14 @@ export type StructureKind =
   | "prism"
   | "emp"
   | "flak"
-  | "missile";
+  | "missile"
+  | "conveyor"
+  | "merger";
 
 export type Mode = "inspect" | "build" | "wire" | "pipe" | "expand";
+export type BeltDir = 0 | 1 | 2 | 3 | 4 | 5;
+export type BeltPort = "in" | "in2" | "out";
+export type HqTier = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type Phase = "prep" | "combat" | "victory" | "defeat";
 export type WireTier = 1 | 2 | 3;
 export type TurretBranch = "a" | "b";
@@ -130,6 +135,9 @@ export interface Structure {
   dropT: number;
   empT: number;
   mega: "core" | "wing" | null;
+  beltIn: BeltDir | null;
+  beltIn2: BeltDir | null;
+  beltOut: BeltDir | null;
 }
 
 export interface WireDef {
@@ -305,11 +313,11 @@ export interface GameState {
   rare: number;
   hqHp: number;
   hqMaxHp: number;
-  hqTier: 1 | 2 | 3 | 4;
+  hqTier: HqTier;
   hqChargeKJ: number;
   hqChargeRateW: number;
   relicBonusW: number;
-  pendingUnlocks: Array<2 | 3 | 4>;
+  pendingUnlocks: number[];
   newTech: string[];
   wave: number;
   maxWaves: number;
@@ -339,6 +347,7 @@ export interface GameState {
   won: boolean;
   sfx: string[];
   pendingBuildHex: Hex | null;
+  beltEdit: { id: string; port: BeltPort } | null;
 }
 
 export interface Camera {
@@ -378,7 +387,7 @@ export const START_RARE = 0;
 export const HQ_HP = 140;
 export const PREP_SECONDS = 75;
 export const WAVE_GAP_SECONDS = 50;
-export const MAX_WAVES = 15;
+export const MAX_WAVES = 28;
 export const WIRE_RANGE = 3.05;
 export const PIPE_RANGE = 2.55;
 export const PYLON_WIRE_RANGE = 4.6;

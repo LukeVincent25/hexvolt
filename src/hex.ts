@@ -37,6 +37,25 @@ export function hexNeighbors(h: Hex): Hex[] {
   return HEX_DIRS.map((d) => hexAdd(h, d));
 }
 
+export function hexNeighborInDir(h: Hex, dir: number): Hex {
+  const step = HEX_DIRS[((dir % 6) + 6) % 6]!;
+  return hexAdd(h, step);
+}
+
+export function hexDirIndex(from: Hex, to: Hex): number | null {
+  const dq = to.q - from.q;
+  const dr = to.r - from.r;
+  for (let i = 0; i < HEX_DIRS.length; i++) {
+    const d = HEX_DIRS[i]!;
+    if (d.q === dq && d.r === dr) return i;
+  }
+  return null;
+}
+
+export function oppositeDir(dir: number): number {
+  return (dir + 3) % 6;
+}
+
 export function hexRing(center: Hex, radius: number): Hex[] {
   if (radius <= 0) return [{ ...center }];
   const results: Hex[] = [];

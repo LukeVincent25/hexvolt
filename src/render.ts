@@ -633,10 +633,14 @@ function syncStructures(state: GameState): void {
     live.add(s.id);
     let obj = structMeshes.get(s.id);
     const mega = s.kind === "solarArray" ? (s.mega ?? solarMegaRole(state, s)) : null;
-    const key = `${s.kind}:${s.tier}:${s.branch ?? "-"}:${mega ?? "-"}`;
+    const key = `${s.kind}:${s.tier}:${s.branch ?? "-"}:${mega ?? "-"}:${s.beltIn ?? "-"}:${s.beltIn2 ?? "-"}:${s.beltOut ?? "-"}`;
     if (!obj || obj.userData.key !== key) {
       if (obj) actorGroup.remove(obj);
-      obj = createStructureModel(s.kind, s.tier, s.branch, mega);
+      obj = createStructureModel(s.kind, s.tier, s.branch, mega, true, {
+        inn: s.beltIn ?? null,
+        inn2: s.beltIn2 ?? null,
+        out: s.beltOut ?? null,
+      });
       obj.userData.key = key;
       actorGroup.add(obj);
       structMeshes.set(s.id, obj);
@@ -1810,7 +1814,7 @@ function syncOverlay(state: GameState): void {
       const key = `${state.buildKind}`;
       if (!ghostModel || ghostKey !== key) {
         if (ghostModel) overlayGroup.remove(ghostModel);
-        ghostModel = createStructureModel(state.buildKind, 0, null, null);
+        ghostModel = createStructureModel(state.buildKind, 0, null, null, true, { inn: 3, inn2: 4, out: 0 });
         ghostKey = key;
         hologramize(ghostModel, true);
       }
