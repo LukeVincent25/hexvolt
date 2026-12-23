@@ -218,7 +218,7 @@ export function buildStats(kind: StructureKind): StatSquare[] {
   } else if (kind === "extractor") {
     stats.push(powerStat(formatWatts(d.drawW), "Draw", d.drawW));
     stats.push(costStat("1.6/s", "Yield", { iron: 1.6, suffix: "/s", showIron: true }));
-    stats.push(specialStat("Belts", "Haul", "Ore rides full-hex conveyor belts. Set each belt's input and output. Without a configured route to HQ, the mine cannot deliver."));
+    stats.push(specialStat("Belts", "Haul", "Ore rides full-hex conveyor belts. Tap a belt, then tap glowing sides for input and output. Without a configured route to HQ, the mine cannot deliver."));
   } else if (kind === "pylon") {
     stats.push(powerStat(formatWatts(d.drawW), "Draw", d.drawW));
     stats.push(rangeStat(d.wireRange, "Wire"));
@@ -248,7 +248,7 @@ export function pipeStats(): StatSquare[] {
   return [
     costStat("Free / link"),
     rangeStat(PIPE_RANGE, "Pipe"),
-    specialStat("Ore flow", "Yield", "Conveyor belts carry mined iron, crystal, and rare cores from Extractors to HQ. Set each belt input and output. Without a belt route, the mine cannot deliver."),
+    specialStat("Ore flow", "Yield", "Conveyor belts carry mined iron, crystal, and rare cores from Extractors to HQ. Tap a belt, then tap glowing sides for input and output. Without a belt route, the mine cannot deliver."),
     powerStat("No Watts", "Power"),
   ];
 }

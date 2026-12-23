@@ -9,7 +9,7 @@ import {
   structureUpgradeNeed,
   wireUnlocked,
 } from "./hqProgress";
-import { beltPortLabel, isBeltKind } from "./conveyors";
+import { beltConfigHint, isBeltKind } from "./conveyors";
 import { storeCapacity, wattDelta } from "./upgrades";
 import { buildInfoCard, enemyInfoCard, pipeInfoCard, placedInfoCard, terrainInfoCard, wireInfoCard, type InfoCardModel } from "./infoCards";
 import { CURRENCY_SVG, costBits, currencyIcon, payNode } from "./currency";
@@ -1108,15 +1108,12 @@ function fillInspect(state: GameState): void {
   const needsPipe = Boolean(extractor && !extractorLinked(state, extractor.id));
   refs.pipeHqBtn.hidden = !needsPipe;
   const belt = structure && isBeltKind(structure.kind) ? structure : undefined;
-  refs.beltInBtn.hidden = !belt;
-  refs.beltOutBtn.hidden = !belt;
-  refs.beltIn2Btn.hidden = !belt || belt.kind !== "merger";
+  refs.beltInBtn.hidden = true;
+  refs.beltOutBtn.hidden = true;
+  refs.beltIn2Btn.hidden = true;
   refs.inspectLine.hidden = true;
   if (belt) {
-    refs.beltInBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in" ? "Tap input hex" : "Set Input"));
-    refs.beltIn2Btn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in2" ? "Tap 2nd input" : "Set Input 2"));
-    refs.beltOutBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "out" ? "Tap output hex" : "Set Output"));
-    setText(refs.inspectLine, beltPortLabel(belt));
+    setText(refs.inspectLine, beltConfigHint(belt));
     refs.inspectLine.hidden = false;
   } else if (needsPipe) {
     setText(refs.inspectLine, "Lay conveyors to HQ");
@@ -2090,8 +2087,16 @@ export function sync(state: GameState, cam: Camera): void {
           ? WIRE_TIERS[state.wireTier].name
           : getDef(state.buildKind!).name;
     setText(refs.confirmName, placeName);
-    refs.confirmBtn.hidden = state.mode !== "build" || !pendingHex;
-    if (pendingHex && state.buildKind) {
+    const beltPlace = Boolean(state.buildKind && isBeltKind(state.buildKind));
+    refs.confirmBtn.hidden = beltPlace || state.mode !== "build" || !pendingHex;
+    if (beltPlace) {
+      const status = "TAP HEXES";
+      if (refs.confirmBadges.dataset.key !== `status:${status}`) {
+        refs.confirmBadges.dataset.key = `status:${status}`;
+        refs.confirmBadges.replaceChildren(el("span", "hv-synergy", status));
+      }
+      refs.confirmBadges.hidden = false;
+    } else if (pendingHex && state.buildKind) {
       const def = getDef(state.buildKind);
       if (refs.confirmBtn.dataset.label !== "BUILD") {
         refs.confirmBtn.dataset.label = "BUILD";

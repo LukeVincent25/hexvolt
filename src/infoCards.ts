@@ -111,8 +111,8 @@ const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
   nuclear:
     "Top-tier plant. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
   pylon: "Extends wire range. Draws 5 W to stay live.",
-  conveyor: "Place on a claimed hex, then set one input side and one output side. Ore rides the belt toward HQ.",
-  merger: "Later belt junction. Set two input sides and one output so two conveyor lines can join.",
+  conveyor: "Tap claimed hexes to lay belts. Tap a belt, then tap a glowing side for input and another for output.",
+  merger: "Later belt junction. Tap the tile, then tap glowing sides for two inputs and one output.",
   capacitor: "Stores surplus joules to ride out a brownout.",
   extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W. Ore needs a conveyor route to HQ.",
   relay: "Adjacent turrets fire faster while this relay is powered. Draws 18 W.",

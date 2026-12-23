@@ -32,6 +32,7 @@ import { defaultCamera, pickHex, pickPipe, pickWire, render, resizeCanvas, scree
 import { hitSalvage, salvageOnHex } from "./salvage";
 import type { GameState, Mode, StructureKind } from "./types";
 import { connectPipe, expandHex, placeStructure, upgradeStructure } from "./economy";
+import { isBeltKind } from "./conveyors";
 import { addHqCharge, forceHqTier, kindUnlocked, wireUnlocked } from "./hqProgress";
 import { tryFireSpecial } from "./combat";
 import { spawnEnemy } from "./enemies";
@@ -67,6 +68,7 @@ function boot(): void {
       state.mode = "build";
       state.buildKind = kind;
       state.pendingBuildHex = null;
+      state.beltEdit = null;
       collapseChrome();
     },
     onNewMap: () => {
@@ -270,8 +272,11 @@ function boot(): void {
     onTapHex: (hex, world, wireHit, pipeHit) => {
       const salvageHit =
         (world ? hitSalvage(state, world.x, world.y) : null) ?? salvageOnHex(state, hex.q, hex.r);
+      const selected = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
+      const configuringBelt = Boolean(selected && isBeltKind(selected.kind));
       if (
         !salvageHit &&
+        !configuringBelt &&
         state.mode === "inspect" &&
         !state.selectedWireId &&
         !state.selectedPipeId &&
@@ -296,9 +301,10 @@ function boot(): void {
       } else if (msg?.includes("reversed")) audio.play("chirp");
       else if (state.wires.length > beforeWires || state.pipes.length > beforePipes) audio.play("wire");
       else if (state.pipes.length > beforePipes) audio.play("wire");
-      else if (msg && /need|cannot|Tap|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor/i.test(msg)) {
+      else if (msg && /need|cannot|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor|must face|already/i.test(msg)) {
         audio.play("deny");
-      } else if (msg && /online|claimed/i.test(msg)) audio.play(msg.includes("claimed") ? "claim" : "place");
+      } else if (msg && /online|claimed|placed/i.test(msg)) audio.play(msg.includes("claimed") ? "claim" : "place");
+      else if (msg && /Input|Output|side|reset/i.test(msg)) audio.play("chirp");
       else audio.play("tap");
     },
     onRerouteWire: (wireId, end, targetId) => {

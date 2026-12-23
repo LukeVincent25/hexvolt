@@ -29,9 +29,9 @@ import {
   updateEconomy,
   upgradeStructure,
 } from "./economy";
-import { setBeltPort, isBeltKind } from "./conveyors";
-import { hexKey, hexNeighbors, hexToPixel, PIPE_HIT_RADIUS, uid, WIRE_HIT_RADIUS } from "./hex";
-import type { BeltPort } from "./types";
+import { assignBeltSide, beltConfigHint, isBeltKind, nextBeltPort } from "./conveyors";
+import { hexDirIndex, hexKey, hexNeighbors, hexSideDir, hexToPixel, PIPE_HIT_RADIUS, uid, WIRE_HIT_RADIUS } from "./hex";
+import { HEX_SIZE, type BeltDir, type BeltPort } from "./types";
 import { addHqCharge, hqGenWatts, tickHqCharge, wireUnlocked } from "./hqProgress";
 import { recomputeVision } from "./vision";
 import {
@@ -258,6 +258,7 @@ export function setMode(state: GameState, mode: Mode): void {
   state.mode = mode;
   state.wireFromId = null;
   state.pipeFromId = null;
+  state.beltEdit = null;
   if (mode !== "build") {
     state.buildKind = null;
     state.pendingBuildHex = null;
@@ -288,26 +289,33 @@ export function selectHex(state: GameState, hex: Hex): void {
   state.selectedStructureId = tile.structureId;
   state.selectedWireId = null;
   state.selectedPipeId = null;
+  state.beltEdit = null;
+}
+
+function placeBeltNow(state: GameState, kind: StructureKind, hex: Hex): string | null {
+  const err = placeStructure(state, kind, hex);
+  if (err) return err;
+  state.pendingBuildHex = null;
+  state.selectedHex = null;
+  state.selectedStructureId = null;
+  state.beltEdit = null;
+  solveGrid(state, 0);
+  return `${getDef(kind).name} placed`;
 }
 
 export function confirmBuild(state: GameState): string | null {
   if (state.mode !== "build" || !state.buildKind || !state.pendingBuildHex) return "Select a valid hex";
   if (buildLocked(state)) return "Wave Active — Build Locked";
   const hex = state.pendingBuildHex;
+  if (isBeltKind(state.buildKind)) return placeBeltNow(state, state.buildKind, hex);
   const err = placeStructure(state, state.buildKind, hex);
   if (err) return err;
   const def = getDef(state.buildKind);
-  const placed = state.tiles.get(hexKey(hex.q, hex.r));
   state.pendingBuildHex = null;
   state.buildKind = null;
   state.mode = "inspect";
-  if (placed?.structureId && isBeltKind(def.kind)) {
-    state.selectedHex = { q: hex.q, r: hex.r };
-    state.selectedStructureId = placed.structureId;
-    state.beltEdit = { id: placed.structureId, port: "in" };
-  }
   solveGrid(state, 0);
-  return isBeltKind(def.kind) ? `${def.name} online · tap a neighbor for input` : `${def.name} online`;
+  return `${def.name} online`;
 }
 
 export function cancelBuildPreview(state: GameState): void {
@@ -337,15 +345,24 @@ export function tryPipeSelectedExtractor(state: GameState): string | null {
   return "Lay conveyors to HQ and set their inputs and outputs";
 }
 
-export function beginBeltEdit(state: GameState, port: BeltPort): string | null {
+export function beginBeltEdit(state: GameState, port?: BeltPort): string | null {
   const id = state.selectedStructureId;
   const s = id ? state.structures.get(id) : undefined;
   if (!s || !isBeltKind(s.kind)) return "Select a conveyor";
   if (port === "in2" && s.kind !== "merger") return "This belt has one input";
-  state.beltEdit = { id: s.id, port };
-  if (port === "out") return "Tap a neighboring hex for output";
-  if (port === "in2") return "Tap a neighboring hex for the second input";
-  return "Tap a neighboring hex for input";
+  state.beltEdit = { id: s.id, port: port ?? nextBeltPort(s) ?? "in" };
+  return beltConfigHint(s);
+}
+
+function beltSideFromTap(belt: Structure, hex: Hex, world?: { x: number; y: number }): BeltDir | "center" | null {
+  if (hex.q === belt.q && hex.r === belt.r) {
+    if (!world) return "center";
+    const center = hexToPixel(belt.q, belt.r);
+    if (Math.hypot(world.x - center.x, world.y - center.y) < HEX_SIZE * 0.42) return "center";
+    return hexSideDir(center.x, center.y, world.x, world.y) as BeltDir;
+  }
+  const dir = hexDirIndex(belt, hex);
+  return dir == null ? null : (dir as BeltDir);
 }
 
 export function selectWire(state: GameState, wireId: string): void {
@@ -356,6 +373,7 @@ export function selectWire(state: GameState, wireId: string): void {
   state.selectedHex = null;
   state.selectedStructureId = null;
   state.pendingBranchId = null;
+  state.beltEdit = null;
 }
 
 export function selectPipe(state: GameState, pipeId: string): void {
@@ -366,6 +384,7 @@ export function selectPipe(state: GameState, pipeId: string): void {
   state.selectedHex = null;
   state.selectedStructureId = null;
   state.pendingBranchId = null;
+  state.beltEdit = null;
 }
 
 export function tryDeleteSelectedPipe(state: GameState): string | null {
@@ -405,24 +424,22 @@ export function handleTapHex(
     const belt = state.structures.get(state.beltEdit.id);
     if (!belt) {
       state.beltEdit = null;
-    } else if (hex.q === belt.q && hex.r === belt.r) {
-      state.beltEdit = null;
-      selectHex(state, hex);
-      return "Conveyor selected";
     } else {
-      const msg = setBeltPort(state, belt.id, state.beltEdit.port, belt, hex);
-      if (msg && /set$/i.test(msg)) {
-        if (state.beltEdit.port === "in" && belt.beltOut == null) state.beltEdit = { id: belt.id, port: "out" };
-        else if (state.beltEdit.port === "in" && belt.kind === "merger" && belt.beltIn2 == null) {
-          state.beltEdit = { id: belt.id, port: "in2" };
-        } else if (state.beltEdit.port === "in2" && belt.beltOut == null) state.beltEdit = { id: belt.id, port: "out" };
-        else state.beltEdit = null;
-        selectHex(state, { q: belt.q, r: belt.r });
-        return state.beltEdit
-          ? `${msg} · tap a neighbor for ${state.beltEdit.port === "out" ? "output" : "the second input"}`
-          : msg;
+      const side = beltSideFromTap(belt, hex, world);
+      if (side === "center") {
+        clearSelection(state);
+        return null;
       }
-      return msg;
+      if (side != null) {
+        const msg = assignBeltSide(state, belt.id, side);
+        if (msg && /set$/i.test(msg)) {
+          selectHex(state, { q: belt.q, r: belt.r });
+          state.beltEdit = { id: belt.id, port: nextBeltPort(belt) ?? "in" };
+          return `${msg} · ${beltConfigHint(belt)}`;
+        }
+        return msg;
+      }
+      state.beltEdit = null;
     }
   }
 
@@ -471,6 +488,7 @@ export function handleTapHex(
     if (err) {
       return err;
     }
+    if (isBeltKind(state.buildKind)) return placeBeltNow(state, state.buildKind, hex);
     state.pendingBuildHex = { q: hex.q, r: hex.r };
     return null;
   }
@@ -511,6 +529,14 @@ export function handleTapHex(
       return null;
     }
     return linkNodes(state, state.wireFromId, tile.structureId);
+  }
+
+  if (state.mode === "inspect" && state.selectedStructureId) {
+    const selected = state.structures.get(state.selectedStructureId);
+    if (selected && isBeltKind(selected.kind)) {
+      state.beltEdit = { id: selected.id, port: nextBeltPort(selected) ?? "in" };
+      return beltConfigHint(selected);
+    }
   }
 
   if (state.mode === "pipe") {
