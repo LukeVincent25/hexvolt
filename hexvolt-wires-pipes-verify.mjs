@@ -189,9 +189,9 @@ const setup = await page.evaluate(() => {
   const afterEx = api.getState();
   const extractor = [...afterEx.structures.values()].find((s) => s.kind === "extractor");
   let pylon = null;
-  if (dist(extractor, { q: 0, r: 0 }) > 2.55) {
+  if (dist(extractor, { q: 0, r: 0 }) > 3.05) {
     const candidates = [...afterEx.tiles.values()].filter(
-      (t) => t.claimed && !t.structureId && !t.impassable && dist(t, extractor) <= 3.4 && dist(t, { q: 0, r: 0 }) <= 2.55,
+      (t) => t.claimed && !t.structureId && !t.impassable && dist(t, extractor) <= 3.4 && dist(t, { q: 0, r: 0 }) <= 3.05,
     );
     candidates.sort((a, b) => dist(a, extractor) + dist(a, { q: 0, r: 0 }) - (dist(b, extractor) + dist(b, { q: 0, r: 0 })));
     const spot = candidates[0];

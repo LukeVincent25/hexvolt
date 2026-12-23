@@ -232,19 +232,43 @@ export function extractorLinked(state: GameState, id: string): boolean {
   return Boolean(pipePathToHq(state, id));
 }
 
+function pipeHopOpen(state: GameState, a: string, b: string): boolean {
+  if (alreadyPiped(state, a, b)) return true;
+  return canPipe(state, a, b) === null;
+}
+
 export function autoPipeExtractor(state: GameState, id: string): boolean {
   const start = state.structures.get(id);
   if (!start || start.kind !== "extractor") return false;
   if (pipePathToHq(state, id)) return true;
-  if (connectPipe(state, id, HQ_ID)) return true;
 
-  const nodes = [...state.structures.values()].filter(
-    (s) => s.id !== id && (s.kind === "hq" || s.kind === "pylon" || s.kind === "extractor"),
-  );
-  nodes.sort((a, b) => hexDist(start, a) - hexDist(start, b));
-  for (const node of nodes) {
-    if (!pipePathToHq(state, node.id) && node.kind !== "hq") continue;
-    if (connectPipe(state, id, node.id)) return Boolean(pipePathToHq(state, id));
+  const nodes = [...state.structures.values()].filter((s) => isPipeEndpoint(s.kind));
+  const came = new Map<string, string | null>();
+  const queue = [start.id];
+  came.set(start.id, null);
+  let qi = 0;
+  while (qi < queue.length) {
+    const cur = queue[qi++]!;
+    if (cur === HQ_ID) break;
+    for (const next of nodes) {
+      if (came.has(next.id) || !pipeHopOpen(state, cur, next.id)) continue;
+      came.set(next.id, cur);
+      queue.push(next.id);
+    }
+  }
+  if (!came.has(HQ_ID)) return false;
+
+  const path: string[] = [];
+  let cur: string | null = HQ_ID;
+  while (cur) {
+    path.push(cur);
+    cur = came.get(cur) ?? null;
+  }
+  path.reverse();
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i]!;
+    const b = path[i + 1]!;
+    if (!alreadyPiped(state, a, b) && !connectPipe(state, a, b)) return false;
   }
   return Boolean(pipePathToHq(state, id));
 }
