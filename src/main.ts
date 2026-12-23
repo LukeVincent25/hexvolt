@@ -151,12 +151,7 @@ function boot(): void {
       const msg = confirmBuild(state);
       if (msg) {
         showToast(msg);
-        audio.play(msg.includes("online") ? "place" : "deny");
-      }
-      if (msg?.includes("online")) {
-        collapseChrome();
-        const placed = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
-        if (!placed || (placed.kind !== "conveyor" && placed.kind !== "merger")) clearSelection(state);
+        audio.play(msg.includes("placed") ? "place" : "deny");
       }
     },
     onCancelBuild: () => {

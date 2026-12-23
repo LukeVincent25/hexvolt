@@ -1807,7 +1807,7 @@ function syncOverlay(state: GameState): void {
   addSolarBeams(state);
   addClearancePreview(state);
 
-  const pending = state.pendingBuildHex;
+  const pending = state.pendingBuildHex ?? state.hoverHex;
   if (state.mode === "build" && state.buildKind && pending) {
     const tile = state.tiles.get(hexKey(pending.q, pending.r));
     const ok = tile && tile.visible && canPlace(state, state.buildKind, pending) === null;
@@ -2073,7 +2073,7 @@ export function worldToScreen(
 
 export function collectOverlays(canvas: HTMLCanvasElement, state: GameState, _cam: Camera): OverlayBadge[] {
   const out: OverlayBadge[] = [];
-  const target = state.pendingBuildHex;
+  const target = state.pendingBuildHex ?? state.hoverHex;
   if (state.mode === "build" && state.buildKind && target) {
     const tile = state.tiles.get(hexKey(target.q, target.r));
     if (tile && isRevealed(tile) && canPlace(state, state.buildKind, target) === null) {

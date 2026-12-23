@@ -1,4 +1,4 @@
-import { branchChoices, getDef, needsBranch, sellValue, upgradeCost } from "./buildings";
+import { branchChoices, canPlace, getDef, needsBranch, sellValue, upgradeCost } from "./buildings";
 import {
   HQ_TIER_ROMAN,
   UNLOCK_CARDS,
@@ -2070,7 +2070,6 @@ export function sync(state: GameState, cam: Camera): void {
   if (linkDelete) linkDelete.hidden = !state.selectedWireId && !state.selectedPipeId;
   setClass(refs.linkPrompt, "is-step2", linkingFrom);
 
-  const pendingHex = Boolean(state.mode === "build" && state.buildKind && state.pendingBuildHex);
   setClass(refs.confirm, "is-on", placing);
   if (placing) {
     const thumbKey =
@@ -2087,47 +2086,37 @@ export function sync(state: GameState, cam: Camera): void {
           ? WIRE_TIERS[state.wireTier].name
           : getDef(state.buildKind!).name;
     setText(refs.confirmName, placeName);
-    const beltPlace = Boolean(state.buildKind && isBeltKind(state.buildKind));
-    refs.confirmBtn.hidden = beltPlace || state.mode !== "build" || !pendingHex;
-    if (beltPlace) {
-      const status = "TAP HEXES";
-      if (refs.confirmBadges.dataset.key !== `status:${status}`) {
-        refs.confirmBadges.dataset.key = `status:${status}`;
-        refs.confirmBadges.replaceChildren(el("span", "hv-synergy", status));
-      }
-      refs.confirmBadges.hidden = false;
-    } else if (pendingHex && state.buildKind) {
+    refs.confirmBtn.hidden = true;
+    if (state.mode === "build" && state.buildKind) {
       const def = getDef(state.buildKind);
-      if (refs.confirmBtn.dataset.label !== "BUILD") {
-        refs.confirmBtn.dataset.label = "BUILD";
-        refs.confirmBtn.replaceChildren(document.createTextNode("BUILD"));
-      }
-      const tile = state.pendingBuildHex ? state.tiles.get(hexKey(state.pendingBuildHex.q, state.pendingBuildHex.r)) : undefined;
+      const hover = state.hoverHex;
+      const tile = hover ? state.tiles.get(hexKey(hover.q, hover.r)) : undefined;
       const badges = synergyBadges(state.buildKind, tile);
-      const chips: HTMLElement[] = badges.map((text) => {
+      const chips: HTMLElement[] = [el("span", "hv-synergy", "TAP HEXES")];
+      for (const text of badges) {
         const chip = el("span", "hv-synergy", text);
         chip.dataset.trait = text.includes("HIGH GROUND") ? "elev" : text.includes("RESOURCE") ? "resource" : text.includes("HEAT") ? "vent" : text.includes("CURRENT") ? "river" : "efficiency";
-        return chip;
-      });
-      if (tile && isGeneratorKind(state.buildKind)) {
+        chips.push(chip);
+      }
+      if (tile && isGeneratorKind(state.buildKind) && canPlace(state, state.buildKind, tile) === null) {
         const score = generatorScore(state, state.buildKind, tile);
         const watts = projectedWatts(state, state.buildKind, tile, def.genW);
         const pill = el("span", "hv-eff");
         pill.dataset.trait = "efficiency";
         pill.append(payNode({ watts }));
         pill.style.setProperty("--eff", spectrumCss(score));
-        chips.unshift(pill);
+        chips.push(pill);
       } else {
         const costChip = el("span", "hv-eff");
         costChip.append(payNode(costBits(def.costIron, def.costCrystal)));
-        chips.unshift(costChip);
+        chips.push(costChip);
       }
-      const badgeKey = `${state.buildKind}:${state.pendingBuildHex?.q},${state.pendingBuildHex?.r}:${badges.join("|")}:${tile && isGeneratorKind(state.buildKind) ? projectedWatts(state, state.buildKind, tile, def.genW) : `${def.costIron},${def.costCrystal}`}`;
+      const badgeKey = `${state.buildKind}:${hover?.q ?? "-"},${hover?.r ?? "-"}:${chips.map((chip) => chip.textContent).join("|")}`;
       if (refs.confirmBadges.dataset.key !== badgeKey) {
         refs.confirmBadges.dataset.key = badgeKey;
         refs.confirmBadges.replaceChildren(...chips);
       }
-      refs.confirmBadges.hidden = chips.length === 0;
+      refs.confirmBadges.hidden = false;
     } else {
       const status =
         state.mode === "pipe"

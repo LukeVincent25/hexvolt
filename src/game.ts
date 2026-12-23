@@ -292,7 +292,7 @@ export function selectHex(state: GameState, hex: Hex): void {
   state.beltEdit = null;
 }
 
-function placeBeltNow(state: GameState, kind: StructureKind, hex: Hex): string | null {
+function placeNow(state: GameState, kind: StructureKind, hex: Hex): string | null {
   const err = placeStructure(state, kind, hex);
   if (err) return err;
   state.pendingBuildHex = null;
@@ -304,18 +304,13 @@ function placeBeltNow(state: GameState, kind: StructureKind, hex: Hex): string |
 }
 
 export function confirmBuild(state: GameState): string | null {
-  if (state.mode !== "build" || !state.buildKind || !state.pendingBuildHex) return "Select a valid hex";
+  if (state.mode !== "build" || !state.buildKind) return "Select a building";
   if (buildLocked(state)) return "Wave Active — Build Locked";
-  const hex = state.pendingBuildHex;
-  if (isBeltKind(state.buildKind)) return placeBeltNow(state, state.buildKind, hex);
-  const err = placeStructure(state, state.buildKind, hex);
+  const hex = state.pendingBuildHex ?? state.hoverHex;
+  if (!hex) return "Tap a hex";
+  const err = canPlace(state, state.buildKind, hex);
   if (err) return err;
-  const def = getDef(state.buildKind);
-  state.pendingBuildHex = null;
-  state.buildKind = null;
-  state.mode = "inspect";
-  solveGrid(state, 0);
-  return `${def.name} online`;
+  return placeNow(state, state.buildKind, hex);
 }
 
 export function cancelBuildPreview(state: GameState): void {
@@ -488,9 +483,7 @@ export function handleTapHex(
     if (err) {
       return err;
     }
-    if (isBeltKind(state.buildKind)) return placeBeltNow(state, state.buildKind, hex);
-    state.pendingBuildHex = { q: hex.q, r: hex.r };
-    return null;
+    return placeNow(state, state.buildKind, hex);
   }
 
   if (state.mode === "wire") {
