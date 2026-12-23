@@ -1,15 +1,15 @@
 import { branchChoices, getDef, needsBranch, sellValue, upgradeCost } from "./buildings";
 import {
+  HQ_TIER_ROMAN,
   UNLOCK_CARDS,
   chargeFill,
   formatKJ,
   kindUnlocked,
-  canAffordHqTier,
-  nextHqCost,
   nextHqThreshold,
   structureUpgradeNeed,
   wireUnlocked,
 } from "./hqProgress";
+import { beltPortLabel, isBeltKind } from "./conveyors";
 import { storeCapacity, wattDelta } from "./upgrades";
 import { buildInfoCard, enemyInfoCard, pipeInfoCard, placedInfoCard, terrainInfoCard, wireInfoCard, type InfoCardModel } from "./infoCards";
 import { CURRENCY_SVG, costBits, currencyIcon, payNode } from "./currency";
@@ -42,13 +42,14 @@ import {
 } from "./types";
 
 const ONBOARD_KEY = "hexvolt-onboard";
-type BuildCategory = "generators" | "utility" | "extractor" | "turrets";
+type BuildCategory = "generators" | "utility" | "extractor" | "conveyors" | "turrets";
 type LinkTool = "wire1" | "wire2" | "wire3" | "pipe";
 
 const BUILD_CATEGORIES: { id: BuildCategory; label: string; short: string; icon: string; kinds: StructureKind[] }[] = [
   { id: "generators", label: "Generators", short: "Gen", icon: "catGenerators", kinds: ["waterMill", "windTurbine", "solarArray", "geothermal", "tidal", "fusion", "nuclear"] },
   { id: "utility", label: "Utility", short: "Util", icon: "catUtility", kinds: ["pylon", "capacitor", "relay", "radar", "refinery", "beacon"] },
   { id: "extractor", label: "Extractor", short: "Mine", icon: "catExtractor", kinds: ["extractor"] },
+  { id: "conveyors", label: "Conveyors", short: "Belt", icon: "catConveyors", kinds: ["conveyor", "merger"] },
   { id: "turrets", label: "Turrets", short: "Guns", icon: "catTurrets", kinds: ["pulse", "tesla", "mortar", "cryo", "emp", "flak", "railgun", "prism", "missile"] },
 ];
 
@@ -86,6 +87,8 @@ const CHIP_NAME: Record<StructureKind, string> = {
   emp: "EMP",
   flak: "Flak",
   missile: "Seeker",
+  conveyor: "Belt",
+  merger: "Merge",
 };
 
 const ICONS: Record<string, string> = {
@@ -110,12 +113,12 @@ const ICONS: Record<string, string> = {
 
 const MODES: { mode: Mode; label: string; aria: string }[] = [
   { mode: "build", label: "Build", aria: "Build" },
-  { mode: "wire", label: "Wires", aria: "Wires & Pipes" },
+  { mode: "wire", label: "Wires", aria: "Wires" },
 ];
 
 const ONBOARD = [
   { title: "Claim the frontier", body: "Tap a glowing frontier hex, then press Expand to claim it." },
-  { title: "Power the guns", body: "Open Wires & Pipes, tap a source, then tap a target. Tap a wire to flip its flow." },
+  { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Tap a wire to flip its flow." },
   { title: "Hold the HQ", body: "Waves launch when the countdown ends. You can keep building, wiring, and collecting iron during the fight." },
 ];
 
@@ -123,7 +126,6 @@ const DRAWER_MODES: Mode[] = ["build", "wire", "pipe"];
 
 interface UiRefs {
   root: HTMLElement;
-  hpText: HTMLElement;
   iron: HTMLElement;
   crystal: HTMLElement;
   rare: HTMLElement;
@@ -182,6 +184,9 @@ interface UiRefs {
   deletePipeBtn: HTMLButtonElement;
   expandBtn: HTMLButtonElement;
   pipeHqBtn: HTMLButtonElement;
+  beltInBtn: HTMLButtonElement;
+  beltIn2Btn: HTMLButtonElement;
+  beltOutBtn: HTMLButtonElement;
   specialBtn: HTMLButtonElement;
   unlock: HTMLElement;
   unlockTitle: HTMLElement;
@@ -927,10 +932,16 @@ function fillInspect(state: GameState): void {
     refs.inspectChips.hidden = true;
     refs.inspectChips.dataset.key = "";
     refs.specialBtn.hidden = true;
+    refs.beltInBtn.hidden = true;
+    refs.beltIn2Btn.hidden = true;
+    refs.beltOutBtn.hidden = true;
     return;
   }
 
   refs.inspectTiers.hidden = true;
+  refs.beltInBtn.hidden = true;
+  refs.beltIn2Btn.hidden = true;
+  refs.beltOutBtn.hidden = true;
   refs.hpBox.hidden = true;
   refs.powerBox.hidden = true;
   refs.specialBox.hidden = true;
@@ -976,7 +987,7 @@ function fillInspect(state: GameState): void {
       : (ICONS[structure?.kind ?? (tile.resource === "iron" ? "iron" : tile.resource === "crystal" ? "crystal" : tile.resource === "rare" ? "rare" : "inspect")] ?? "");
 
     if (structure) {
-      const powered = structure.powered || def?.isGenerator === true;
+      const powered = structure.powered || def?.isGenerator === true || isBeltKind(structure.kind);
       setText(refs.inspectBadge, structure.kind === "hq" ? `T${state.hqTier}` : powered ? "ON" : "OFF");
       refs.inspectBadge.className = `hv-badge ${powered || structure.kind === "hq" ? "is-on" : "is-off"}`;
       refs.inspectBadge.style.borderColor = tierAccentCss(structure.tier, structure.branch);
@@ -1009,8 +1020,8 @@ function fillInspect(state: GameState): void {
         refs.inspectTiers.dataset.key = tierKey;
         if (structure.kind === "hq") {
           refs.inspectTiers.replaceChildren(
-            ...[1, 2, 3, 4].map((n) => {
-              const pip = el("span", `hv-tier hv-tier-${Math.min(3, n)}${n === state.hqTier ? " is-on" : n < state.hqTier ? " is-done" : ""}`, `T${n}`);
+            ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+              const pip = el("span", `hv-tier hv-tier-${Math.min(3, Math.ceil(n / 3))}${n === state.hqTier ? " is-on" : n < state.hqTier ? " is-done" : ""}`, `T${n}`);
               return pip;
             }),
           );
@@ -1041,12 +1052,10 @@ function fillInspect(state: GameState): void {
         );
         refs.coreFill.style.width = `${fill}%`;
         refs.coreFill.className = `hv-meter-fill is-core${fill >= 100 ? " is-full" : fill >= 70 ? " is-hot" : " is-filling"}`;
-        const cost = nextHqCost(state.hqTier);
         refs.coreRate.replaceChildren();
         refs.coreRate.append(payNode({ watts: Math.round(state.hqChargeRateW), prefix: "+" }));
-        if (cost) {
-          refs.coreRate.append(document.createTextNode(canAffordHqTier(state) ? " · stock ready · " : " · next tier · "));
-          refs.coreRate.append(payNode(costBits(cost.iron, cost.crystal, cost.rare)));
+        if (need !== null) {
+          refs.coreRate.append(document.createTextNode(fill >= 100 ? " · tier ready" : " · charging"));
         }
       } else if (def.isGenerator) {
         const util = generatorUtilization(state, structure, tile);
@@ -1098,6 +1107,21 @@ function fillInspect(state: GameState): void {
   const extractor = structure?.kind === "extractor" ? structure : undefined;
   const needsPipe = Boolean(extractor && !extractorLinked(state, extractor.id));
   refs.pipeHqBtn.hidden = !needsPipe;
+  const belt = structure && isBeltKind(structure.kind) ? structure : undefined;
+  refs.beltInBtn.hidden = !belt;
+  refs.beltOutBtn.hidden = !belt;
+  refs.beltIn2Btn.hidden = !belt || belt.kind !== "merger";
+  refs.inspectLine.hidden = true;
+  if (belt) {
+    refs.beltInBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in" ? "Tap input hex" : "Set Input"));
+    refs.beltIn2Btn.replaceChildren(document.createTextNode(state.beltEdit?.port === "in2" ? "Tap 2nd input" : "Set Input 2"));
+    refs.beltOutBtn.replaceChildren(document.createTextNode(state.beltEdit?.port === "out" ? "Tap output hex" : "Set Output"));
+    setText(refs.inspectLine, beltPortLabel(belt));
+    refs.inspectLine.hidden = false;
+  } else if (needsPipe) {
+    setText(refs.inspectLine, "Lay conveyors to HQ");
+    refs.inspectLine.hidden = false;
+  }
   refs.upgradeBtn.disabled = locked;
   refs.sellBtn.disabled = locked;
   refs.deleteWireBtn.disabled = locked;
@@ -1370,7 +1394,6 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
 
   const hud = el("header", "hv-hud hv-glass");
   const stats = el("div", "hv-stats-inline");
-  const hpText = el("span", "hv-stat-i", "♥ 140");
   const iron = currencyPill("iron", "140");
   const crystal = currencyPill("crystal", "22");
   const rare = currencyPill("rare", "0");
@@ -1380,7 +1403,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   gridIco.innerHTML = CURRENCY_ICONS.bolt;
   gridText.append(gridIco, gridVal);
   const waveTimer = el("span", "hv-stat-i hv-wave-timer", "WAVE 1 · 1:15");
-  stats.append(hpText, iron, crystal, rare, gridText, waveTimer);
+  stats.append(iron, crystal, rare, gridText, waveTimer);
 
   const menuBtn = btn("hv-icon-btn", "Menu");
   menuBtn.append(icon("more"));
@@ -1490,9 +1513,18 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const expandBtn = btn("hv-btn hv-btn-cyan", "Expand");
   expandBtn.append(document.createTextNode("Expand"));
   expandBtn.hidden = true;
-  const pipeHqBtn = btn("hv-btn hv-btn-cyan", "Pipe to HQ");
-  pipeHqBtn.append(document.createTextNode("Pipe"));
+  const pipeHqBtn = btn("hv-btn hv-btn-cyan", "Need conveyors");
+  pipeHqBtn.append(document.createTextNode("Need belts"));
   pipeHqBtn.hidden = true;
+  const beltInBtn = btn("hv-btn hv-btn-cyan", "Set Input");
+  beltInBtn.append(document.createTextNode("Set Input"));
+  beltInBtn.hidden = true;
+  const beltIn2Btn = btn("hv-btn hv-btn-cyan", "Set Input 2");
+  beltIn2Btn.append(document.createTextNode("Set Input 2"));
+  beltIn2Btn.hidden = true;
+  const beltOutBtn = btn("hv-btn hv-btn-cyan", "Set Output");
+  beltOutBtn.append(document.createTextNode("Set Output"));
+  beltOutBtn.hidden = true;
   const specialBtn = btn("hv-btn hv-btn-cyan hv-special-btn", "Overdrive");
   specialBtn.append(document.createTextNode("Overdrive"));
   specialBtn.hidden = true;
@@ -1503,15 +1535,18 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   deletePipeBtn.addEventListener("click", () => handlers?.onDeletePipe?.());
   expandBtn.addEventListener("click", () => handlers?.onExpand?.());
   pipeHqBtn.addEventListener("click", () => handlers?.onPipeHq?.());
+  beltInBtn.addEventListener("click", () => handlers?.onBeltPort?.("in"));
+  beltIn2Btn.addEventListener("click", () => handlers?.onBeltPort?.("in2"));
+  beltOutBtn.addEventListener("click", () => handlers?.onBeltPort?.("out"));
   specialBtn.addEventListener("click", () => handlers?.onSpecial?.());
-  inspectActions.append(specialBtn, upgradeBtn, sellBtn, wireUpgradeBtn, deleteWireBtn, deletePipeBtn, expandBtn, pipeHqBtn);
+  inspectActions.append(specialBtn, upgradeBtn, sellBtn, beltInBtn, beltIn2Btn, beltOutBtn, wireUpgradeBtn, deleteWireBtn, deletePipeBtn, expandBtn, pipeHqBtn);
   const branchBox = el("div", "hv-branch");
   const branchA = btn("hv-branch-card hv-branch-a", "Path A");
   const branchB = btn("hv-branch-card hv-branch-b", "Path B");
   branchA.addEventListener("click", () => handlers?.onBranch?.("a"));
   branchB.addEventListener("click", () => handlers?.onBranch?.("b"));
   branchBox.append(branchA, branchB);
-  inspect.append(inspectTop, inspectTiers, inspectChips, hpBox, coreBox, powerBox, specialBox, utilBox, inspectStatsEl, branchBox, inspectActions);
+  inspect.append(inspectTop, inspectLine, inspectTiers, inspectChips, hpBox, coreBox, powerBox, specialBox, utilBox, inspectStatsEl, branchBox, inspectActions);
   bindLongPress(
     inspectTop,
     () => {
@@ -1819,7 +1854,6 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
 
   refs = {
     root: wrap,
-    hpText,
     iron,
     crystal,
     rare,
@@ -1878,6 +1912,9 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
     deletePipeBtn,
     expandBtn,
     pipeHqBtn,
+    beltInBtn,
+    beltIn2Btn,
+    beltOutBtn,
     specialBtn,
     unlock,
     unlockTitle,
@@ -1946,14 +1983,15 @@ function syncUnlock(state: GameState): void {
     refs.unlockList.dataset.key = "";
     return;
   }
-  const roman = tier === 2 ? "II" : tier === 3 ? "III" : "IV";
+  const roman = HQ_TIER_ROMAN[tier] ?? String(tier);
   setText(refs.unlockTitle, `HQ TIER ${roman} UNLOCKED`);
   const key = String(tier);
   if (refs.unlockList.dataset.key === key) return;
   refs.unlockList.dataset.key = key;
-  refs.unlockList.classList.toggle("is-dense", UNLOCK_CARDS[tier].length > 6);
+  const cards = UNLOCK_CARDS[tier as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10] ?? [];
+  refs.unlockList.classList.toggle("is-dense", cards.length > 6);
   refs.unlockList.replaceChildren(
-    ...UNLOCK_CARDS[tier].map((card) => {
+    ...cards.map((card) => {
       const row = el("div", "hv-unlock-row");
       const ico = thumbNode(unlockThumbKey(card.key, card.icon), card.icon);
       ico.classList.add("hv-unlock-ico");
@@ -1968,7 +2006,6 @@ export function sync(state: GameState, cam: Camera): void {
   liveState = state;
 
   syncHqBar(state);
-  flashText(refs.hpText, `♥ ${Math.ceil(state.hqHp)}`, "hp");
   syncCurrency(refs.iron, Math.floor(state.iron), "iron");
   syncCurrency(refs.crystal, Math.floor(state.crystal), "crystal");
   syncCurrency(refs.rare, Math.floor(state.rare), "rare");
@@ -1976,7 +2013,6 @@ export function sync(state: GameState, cam: Camera): void {
   if (gridVal) flashText(gridVal, `${Math.round(state.grid.supplyW)}/${Math.round(state.grid.demandW)}W`, "grid");
   setClass(refs.gridText, "is-brownout", state.grid.brownout && !state.grid.overload);
   setClass(refs.gridText, "is-overload", state.grid.overload);
-  setClass(refs.hpText, "is-low", state.hqHp / Math.max(1, state.hqMaxHp) <= 0.25);
 
   const waveN = state.phase === "prep" ? Math.min(state.maxWaves, state.wave + 1) : Math.max(1, state.wave);
   const locked = buildLocked(state);

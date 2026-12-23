@@ -34,6 +34,8 @@ const STRUCTURES: StructureKind[] = [
   "emp",
   "flak",
   "missile",
+  "conveyor",
+  "merger",
 ];
 
 const PATH_KINDS: StructureKind[] = ["pulse", "tesla", "railgun", "mortar", "cryo", "prism", "emp", "flak", "missile"];

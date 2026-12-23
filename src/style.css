@@ -1070,6 +1070,12 @@ button:disabled {
   background: rgba(5, 150, 105, 0.2);
 }
 
+.hv-cat-conveyors.is-on {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.7);
+  background: rgba(180, 83, 9, 0.22);
+}
+
 .hv-cat-turrets.is-on {
   color: #fecdd3;
   border-color: rgba(244, 63, 94, 0.7);

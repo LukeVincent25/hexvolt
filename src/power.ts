@@ -1,4 +1,5 @@
 import { drawWatts, genWatts, getDef } from "./buildings";
+import { requiredWireHqTier } from "./hqProgress";
 import { clamp, dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, uid } from "./hex";
 import { profileFor, storeCapacity } from "./upgrades";
 import {
@@ -801,7 +802,7 @@ export function upgradeWire(state: GameState, wireId: string): string | null {
   normalizeWire(wire);
   if (wire.tier >= 3) return "Already max tier";
   const next = (wire.tier + 1) as WireTier;
-  if (state.hqTier < next) return "Tech locked";
+  if (state.hqTier < requiredWireHqTier(next)) return "Tech locked";
   const def = wireDef(next);
   if (!state.structures.has(wire.a) || !state.structures.has(wire.b)) return "Missing structure";
   const span = spanBetween(state, wire.a, wire.b);

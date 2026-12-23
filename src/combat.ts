@@ -105,7 +105,7 @@ function climbShot(state: GameState, p: Projectile, dt: number): void {
   p.h += (dest - p.h) * u;
 }
 const PARTICLE_CAP = 260;
-const FIRE_HOLD = 0.14;
+const FIRE_HOLD = 0.07;
 const HIT_FLASH = 0.16;
 const POWER_GATE = 0.05;
 const RECOIL_DECAY = 7.5;
@@ -122,9 +122,9 @@ const CRYO_HIT_R = 13;
 
 const TESLA_CHAIN_HEX = 1.35;
 const TESLA_CHAIN_PX = TESLA_CHAIN_HEX * HEX_PX;
-const ARC_LIFE = 0.2;
-const RAIL_LIFE = 0.16;
-const PRISM_LIFE = 0.08;
+const ARC_LIFE = 0.11;
+const RAIL_LIFE = 0.09;
+const PRISM_LIFE = 0.045;
 const RAIL_CHARGE_SEC = 0.52;
 const PRISM_RAMP = 0.55;
 const SPECIAL_CHARGE_SEC = 4.4;
@@ -399,8 +399,8 @@ function fireSpecial(
     const endX = ox + Math.cos(ang) * reach;
     const endY = oy + Math.sin(ang) * reach;
     spawnMuzzle(state, ox, oy, ang, "#fff7d6");
-    spawnTracer(state, "rail", ox, oy, endX, endY, 0.28, "#fff4c2", target.id);
-    spawnTracer(state, "gauss", ox, oy, endX, endY, 0.24, "#7af0ff", target.id);
+    spawnTracer(state, "rail", ox, oy, endX, endY, 0.12, "#fff4c2", target.id);
+    spawnTracer(state, "gauss", ox, oy, endX, endY, 0.1, "#7af0ff", target.id);
     spawnBeamFleck(state, ox, oy, endX, endY, "#fff4c2");
     addShake(state, 14.5);
     const victims = enemiesOnLine(state, ox, oy, endX, endY, 28);
@@ -1784,7 +1784,7 @@ function spawnMuzzle(state: GameState, x: number, y: number, angle: number, colo
   const mx = origin.x + Math.cos(angle) * 2;
   const my = origin.y + Math.sin(angle) * 2;
   const h = barrelShot?.h;
-  spawnSparks(state, mx, my, color, 3, h);
+  spawnSparks(state, mx, my, color, 2, h);
   spawnFlash(state, mx, my, color, h);
 }
 
@@ -1797,8 +1797,8 @@ function spawnSparks(state: GameState, x: number, y: number, color: string, n: n
       y,
       vx: Math.cos(a) * sp,
       vy: Math.sin(a) * sp,
-      life: 0.18 + Math.random() * 0.16,
-      maxLife: 0.34,
+      life: 0.08 + Math.random() * 0.08,
+      maxLife: 0.16,
       size: 1.4 + Math.random() * 1.6,
       color,
       kind: "spark",
@@ -1833,8 +1833,8 @@ function spawnRing(state: GameState, x: number, y: number, color: string, size =
     y,
     vx: 0,
     vy: 0,
-    life: 0.28,
-    maxLife: 0.28,
+    life: 0.16,
+    maxLife: 0.16,
     size,
     color,
     kind: "ring",
@@ -1849,9 +1849,9 @@ function spawnFlash(state: GameState, x: number, y: number, color: string, h?: n
     y,
     vx: 0,
     vy: 0,
-    life: 0.1,
-    maxLife: 0.1,
-    size: 7,
+    life: 0.055,
+    maxLife: 0.055,
+    size: 6,
     color,
     kind: "flash",
     z: 6,
@@ -1894,8 +1894,8 @@ function spawnBeamFleck(
     y: y0 + (y1 - y0) * t,
     vx: (Math.random() - 0.5) * 20,
     vy: (Math.random() - 0.5) * 20,
-    life: 0.12,
-    maxLife: 0.12,
+    life: 0.07,
+    maxLife: 0.07,
     size: 2.2,
     color,
     kind: "beam",

@@ -414,8 +414,22 @@ function seatOnHex(root: THREE.Group, accent: number, tier: number, kind: Struct
   wrap.userData.hqTier = root.userData.hqTier;
   const radius = footprintRadius(root);
   const target = HEX_R * 0.86;
-  const cap = kind === "windTurbine" ? 1.22 : kind === "pylon" ? 1.62 : kind === "hq" ? 1.12 : kind === "solarArray" ? 1.28 : 1.55;
-  const scale = Math.min(cap, Math.max(1, target / radius));
+  const cap =
+    kind === "windTurbine"
+      ? 1.22
+      : kind === "pylon"
+        ? 1.62
+        : kind === "hq"
+          ? 1.12
+          : kind === "solarArray"
+            ? 1.28
+            : kind === "conveyor" || kind === "merger"
+              ? 1.02
+              : 1.55;
+  const scale =
+    kind === "conveyor" || kind === "merger"
+      ? Math.min(cap, target / Math.max(radius, 1))
+      : Math.min(cap, Math.max(1, target / radius));
   root.scale.multiplyScalar(scale);
   root.position.y = 1.45;
   wrap.add(hexPlinth(accent, tier));
@@ -448,6 +462,8 @@ const PLINTH_ACCENT: Partial<Record<StructureKind, number>> = {
   emp: 0xc084fc,
   flak: 0xfb923c,
   missile: 0xfde68a,
+  conveyor: 0xf59e0b,
+  merger: 0xfbbf24,
 };
 
 const HQ_TIER_GLOW = [0x4de4ff, 0xffb020, 0xff2a85, 0xf8fafc];
@@ -1703,15 +1719,90 @@ export function createTierKit(tier: number, branch: TurretBranch | null): THREE.
   return g;
 }
 
+export interface BeltModelPorts {
+  inn: number | null;
+  inn2: number | null;
+  out: number | null;
+}
+
+function oppositeVisual(dir: number): number {
+  return (dir + 3) % 6;
+}
+
+function beltYaw(dir: number): number {
+  const step = [
+    { q: 1, r: 0 },
+    { q: 1, r: -1 },
+    { q: 0, r: -1 },
+    { q: -1, r: 0 },
+    { q: -1, r: 1 },
+    { q: 0, r: 1 },
+  ][((dir % 6) + 6) % 6]!;
+  const x = Math.sqrt(3) * step.q + (Math.sqrt(3) / 2) * step.r;
+  const z = (3 / 2) * step.r;
+  return Math.atan2(x, z);
+}
+
+function createConveyor(tier: number, ports: BeltModelPorts | null, merger: boolean): THREE.Group {
+  const g = new THREE.Group();
+  g.userData.kind = merger ? "merger" : "conveyor";
+  const deck = mesh(hexGeo(HEX_R * 0.98, 1.15), std(0x3f4a3a, { metal: 0.38, rough: 0.52 }), 0, 0.7, 0);
+  deck.rotation.y = Math.PI / 6;
+  g.add(deck);
+  const belt = mesh(hexGeo(HEX_R * 0.78, 0.42), std(0x1f2933, { metal: 0.22, rough: 0.62 }), 0, 1.45, 0);
+  belt.rotation.y = Math.PI / 6;
+  belt.name = "beltDeck";
+  g.add(belt);
+  const runYaw = ports?.out != null ? beltYaw(ports.out) : ports?.inn != null ? beltYaw(oppositeVisual(ports.inn)) : 0;
+  const runner = mesh(boxGeo(9.2, 0.55, HEX_R * 1.55), std(0x111827, { metal: 0.28, rough: 0.55 }), 0, 1.72, 0, false);
+  runner.rotation.y = runYaw;
+  runner.name = "beltRunner";
+  g.add(runner);
+  const railMat = std(0xcbd5e1, { metal: 0.72, rough: 0.26 });
+  for (const side of [-5.1, 5.1]) {
+    const rail = mesh(boxGeo(1.15, 1.35, HEX_R * 1.5), railMat, Math.cos(runYaw) * side, 1.95, -Math.sin(runYaw) * side, false);
+    rail.rotation.y = runYaw;
+    g.add(rail);
+  }
+  const chevronMat = std(0xfbbf24, { metal: 0.2, rough: 0.3, emissive: 0xf59e0b, eInt: 0.85 });
+  for (let i = 0; i < 5; i++) {
+    const chev = mesh(boxGeo(4.6, 0.28, 3.2), chevronMat, 0, 2.05, 0, false);
+    chev.rotation.y = runYaw;
+    chev.name = "beltChevron";
+    chev.userData.slot = i;
+    chev.userData.yaw = runYaw;
+    g.add(chev);
+  }
+  const mark = (dir: number | null, color: number, name: string) => {
+    if (dir == null) return;
+    const yaw = beltYaw(dir);
+    const arrow = mesh(boxGeo(3.2, 0.7, 7.4), std(color, { metal: 0.25, rough: 0.32, emissive: color, eInt: 0.9 }), Math.sin(yaw) * 11.5, 2.15, Math.cos(yaw) * 11.5, false);
+    arrow.rotation.y = yaw;
+    arrow.name = name;
+    g.add(arrow);
+  };
+  mark(ports?.inn ?? null, 0x34d399, "beltIn");
+  if (merger) mark(ports?.inn2 ?? null, 0x6ee7b7, "beltIn2");
+  mark(ports?.out ?? null, 0xf59e0b, "beltOut");
+  if (tier >= 1) {
+    const lamp = mesh(sphGeo(1.1), std(0x7af0ff, { emissive: 0x22d3ee, eInt: 1.2 }), 0, 2.6, 0, false);
+    lamp.name = "core";
+    g.add(lamp);
+  }
+  return g;
+}
+
 export function createStructureModel(
   kind: StructureKind,
   tier: number,
   branch: TurretBranch | null,
   mega: "core" | "wing" | null = null,
   seated = true,
+  belt: BeltModelPorts | null = null,
 ): THREE.Group {
   const hq = kind === "hq";
-  const t = Math.max(0, Math.min(hq ? 3 : 2, Math.floor(tier)));
+  const raw = Math.max(0, Math.floor(tier));
+  const t = hq ? Math.min(3, Math.round((Math.min(9, raw) * 3) / 9)) : Math.max(0, Math.min(2, raw));
   let root: THREE.Group;
   switch (kind) {
     case "hq":
@@ -1786,11 +1877,17 @@ export function createStructureModel(
     case "missile":
       root = createMissile(t, branch);
       break;
+    case "conveyor":
+      root = createConveyor(t, belt, false);
+      break;
+    case "merger":
+      root = createConveyor(t, belt, true);
+      break;
     default:
       root = createPylon(t);
       break;
   }
-  root.add(createTierKit(Math.min(2, t), branch));
+  if (kind !== "conveyor" && kind !== "merger") root.add(createTierKit(Math.min(2, t), branch));
   root.userData.tier = t;
   root.userData.branch = branch;
   if (!seated) return root;
@@ -2591,6 +2688,13 @@ export function animateModel(
       if (mat instanceof THREE.MeshStandardMaterial) {
         mat.emissiveIntensity = 0.5 + Math.sin(time * 3.1) * 0.16;
       }
+    }
+    if (obj.name === "beltChevron") {
+      const slot = (obj.userData.slot as number | undefined) ?? 0;
+      const yaw = (obj.userData.yaw as number | undefined) ?? 0;
+      const travel = -HEX_R * 0.72 + ((time * 10 + slot * 7.2) % (HEX_R * 1.44));
+      obj.position.x = Math.sin(yaw) * travel;
+      obj.position.z = Math.cos(yaw) * travel;
     }
     if (obj.name === "flow") {
       const i = (obj.userData.flow as number | undefined) ?? 0;

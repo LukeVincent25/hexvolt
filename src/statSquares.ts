@@ -84,7 +84,7 @@ const UTIL_BODY =
   "Utilization is the share of this generator's Watt output currently drawn by connected loads. Near 100% the grid is tight. Crossing 100%, or a brownout, throttles every load on the network.";
 
 const COST_BODY =
-  "Build cost is the iron, crystal, and rare spent to place or upgrade. Extractor yield is ore per second once the mine is powered and piped home. Salvage is the refund when you sell.";
+  "Build cost is the iron, crystal, and rare spent to place or upgrade. Extractor yield is ore per second once the mine is powered and belted home. Salvage is the refund when you sell.";
 
 function specialBody(kind?: StructureKind): string {
   const named = kind ? SPECIAL_NAMES[kind] : undefined;
@@ -218,7 +218,7 @@ export function buildStats(kind: StructureKind): StatSquare[] {
   } else if (kind === "extractor") {
     stats.push(powerStat(formatWatts(d.drawW), "Draw", d.drawW));
     stats.push(costStat("1.6/s", "Yield", { iron: 1.6, suffix: "/s", showIron: true }));
-    stats.push(rangeStat(PIPE_RANGE, "Pipe"));
+    stats.push(specialStat("Belts", "Haul", "Ore rides full-hex conveyor belts. Set each belt's input and output. Without a configured route to HQ, the mine cannot deliver."));
   } else if (kind === "pylon") {
     stats.push(powerStat(formatWatts(d.drawW), "Draw", d.drawW));
     stats.push(rangeStat(d.wireRange, "Wire"));
@@ -248,7 +248,7 @@ export function pipeStats(): StatSquare[] {
   return [
     costStat("Free / link"),
     rangeStat(PIPE_RANGE, "Pipe"),
-    specialStat("Ore flow", "Yield", "Resource Pipes carry mined iron, crystal, and rare cores from Extractors to HQ. Relay Pylons stretch a pipe hop to 3.4 hexes. Without a pipe path, the mine cannot deliver."),
+    specialStat("Ore flow", "Yield", "Conveyor belts carry mined iron, crystal, and rare cores from Extractors to HQ. Set each belt input and output. Without a belt route, the mine cannot deliver."),
     powerStat("No Watts", "Power"),
   ];
 }
@@ -285,7 +285,7 @@ export function placedStats(state: GameState, structure: Structure): StatSquare[
   if (structure.kind === "extractor" && tile) {
     const y = yieldRate(tile.resource);
     const linked = extractorLinked(state, structure.id);
-    stats.push(costStat(linked ? y.value : "No pipe", "Yield", linked ? y.pay : undefined));
+    stats.push(costStat(linked ? y.value : "No belt", "Yield", linked ? y.pay : undefined));
   }
   if (d.isTurret) {
     const sp = Math.round(Math.max(0, Math.min(1, structure.specialCharge ?? 0)) * 100);

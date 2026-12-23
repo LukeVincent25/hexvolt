@@ -1,4 +1,5 @@
 import { canPlace, getDef, needsBranch, refreshSolarMegas, sellValue, upgradeCost } from "./buildings";
+import { conveyorPathToHq, emitBeltPacket, extractorLinked as conveyorLinked } from "./conveyors";
 import { structureUpgradeNeed } from "./hqProgress";
 import { dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, inMap, linkEdgeRoute, PIPE_EDGE_LATERAL, uid } from "./hex";
 import { disconnectWire } from "./power";
@@ -79,28 +80,7 @@ function pipePathToHq(state: GameState, startId: string): string[] | null {
 }
 
 function emitPacket(state: GameState, extractor: Structure, kind: ResourceKind): boolean {
-  const ids = pipePathToHq(state, extractor.id);
-  if (!ids || ids.length < 2) return false;
-  const path: { x: number; y: number }[] = [];
-  for (const id of ids) {
-    const node = state.structures.get(id);
-    if (!node) return false;
-    path.push(hexToPixel(node.q, node.r));
-  }
-  const start = path[0]!;
-  const refined = extractor.tier >= 2;
-  const packet: Packet = {
-    x: start.x,
-    y: start.y,
-    path,
-    index: 1,
-    kind,
-    speed: refined ? PACKET_SPEED * 1.18 : PACKET_SPEED,
-    value: refined ? 2 : 1,
-    refined,
-  };
-  state.packets.push(packet);
-  return true;
+  return emitBeltPacket(state, extractor, kind, extractor.tier >= 2);
 }
 
 function extractRate(kind: ResourceKind): number {
@@ -229,24 +209,11 @@ function tickUtilities(state: GameState, dt: number): void {
 }
 
 export function extractorLinked(state: GameState, id: string): boolean {
-  return Boolean(pipePathToHq(state, id));
+  return conveyorLinked(state, id);
 }
 
 export function autoPipeExtractor(state: GameState, id: string): boolean {
-  const start = state.structures.get(id);
-  if (!start || start.kind !== "extractor") return false;
-  if (pipePathToHq(state, id)) return true;
-  if (connectPipe(state, id, HQ_ID)) return true;
-
-  const nodes = [...state.structures.values()].filter(
-    (s) => s.id !== id && (s.kind === "hq" || s.kind === "pylon" || s.kind === "extractor"),
-  );
-  nodes.sort((a, b) => hexDist(start, a) - hexDist(start, b));
-  for (const node of nodes) {
-    if (!pipePathToHq(state, node.id) && node.kind !== "hq") continue;
-    if (connectPipe(state, id, node.id)) return Boolean(pipePathToHq(state, id));
-  }
-  return Boolean(pipePathToHq(state, id));
+  return Boolean(conveyorPathToHq(state, id));
 }
 
 export function isPipeEndpoint(kind: string): boolean {
@@ -395,6 +362,9 @@ export function placeStructure(state: GameState, kind: StructureKind, hex: Hex):
     dropT: 0.46,
     empT: 0,
     mega: null,
+    beltIn: null,
+    beltIn2: null,
+    beltOut: null,
   };
   state.structures.set(id, structure);
   tile.structureId = id;
@@ -533,6 +503,7 @@ export function sellStructure(state: GameState, id: string): void {
   if (state.selectedStructureId === id) state.selectedStructureId = null;
   if (state.wireFromId === id) state.wireFromId = null;
   if (state.pipeFromId === id) state.pipeFromId = null;
+  if (state.beltEdit?.id === id) state.beltEdit = null;
   if (state.pendingBranchId === id) state.pendingBranchId = null;
   refreshSolarMegas(state);
   recomputeVision(state);

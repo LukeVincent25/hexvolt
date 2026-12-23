@@ -142,6 +142,7 @@ export interface UiHandlers {
   onPipeTool?(): void;
   onExpand?(): void;
   onPipeHq?(): void;
+  onBeltPort?(port: "in" | "in2" | "out"): void;
   onSpecial?(): void;
   onDismissUnlock?(): void;
   onUiClick?(): void;

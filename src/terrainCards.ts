@@ -81,7 +81,7 @@ export function terrainTraitCopy(state: GameState, tile: Tile, trait: TerrainTra
             : tile.biome === "ridge"
               ? "Canyon walls are bare rock. They block wind and sun on neighboring hexes and are usually impassable for building."
               : tile.biome === "hq"
-                ? "The HQ hex is the base core. It anchors wires, pipes, and the starting claim."
+                ? "The HQ hex is the base core. It anchors wires, conveyor deliveries, and the starting claim."
                 : "Plains are open grass. Solar Arrays and Wind Turbines run at a steady mid output unless shade, lee, or a thicket cuts them down.";
     return {
       title: biomeName(tile),
@@ -103,11 +103,11 @@ export function terrainTraitCopy(state: GameState, tile: Tile, trait: TerrainTra
     return {
       title: name,
       badge: "Deposit",
-      body: `An Extractor on this hex mines the deposit at ${rate} once it is powered and piped back to HQ. A nearby Ore Refinery raises that yield. Crystal and rare veins also help Fusion Reactors and Nuclear Cores.`,
+      body: `An Extractor on this hex mines the deposit at ${rate} once it is powered and belted back to HQ. A nearby Ore Refinery raises that yield. Crystal and rare veins also help Fusion Reactors and Nuclear Cores.`,
       extras: [
         "Extractors must sit on iron, crystal, or rare.",
         "Ore Refineries boost adjacent extractors.",
-        "Pipes carry the ore home. Without a pipe path the mine cannot deliver.",
+        "Conveyor belts carry the ore home. Without a configured belt route the mine cannot deliver.",
       ],
     };
   }

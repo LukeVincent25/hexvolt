@@ -29,7 +29,9 @@ import {
   updateEconomy,
   upgradeStructure,
 } from "./economy";
+import { setBeltPort, isBeltKind } from "./conveyors";
 import { hexKey, hexNeighbors, hexToPixel, PIPE_HIT_RADIUS, uid, WIRE_HIT_RADIUS } from "./hex";
+import type { BeltPort } from "./types";
 import { addHqCharge, hqGenWatts, tickHqCharge, wireUnlocked } from "./hqProgress";
 import { recomputeVision } from "./vision";
 import {
@@ -81,6 +83,9 @@ export function createGame(seed = (Math.random() * 1e9) | 0): GameState {
     dropT: 0,
     empT: 0,
     mega: null,
+    beltIn: null,
+    beltIn2: null,
+    beltOut: null,
   };
   const state: GameState = {
     seed,
@@ -135,6 +140,7 @@ export function createGame(seed = (Math.random() * 1e9) | 0): GameState {
     won: false,
     sfx: [],
     pendingBuildHex: null,
+    beltEdit: null,
   };
   const hqTile = state.tiles.get(hexKey(0, 0));
   if (hqTile) hqTile.structureId = "hq";
@@ -231,21 +237,7 @@ function linkNodes(state: GameState, fromId: string, toId: string): string | nul
   const from = state.structures.get(fromId);
   const to = state.structures.get(toId);
   if (!from || !to) return "Need node";
-  const extractor = from.kind === "extractor" || to.kind === "extractor";
-  const pipeEnds = isPipeEndpoint(from.kind) && isPipeEndpoint(to.kind);
   const wireWhy = canWire(state, fromId, toId);
-  const pipeWhy = canPipe(state, fromId, toId);
-  if (extractor && pipeEnds && !pipeWhy) {
-    connectPipe(state, fromId, toId);
-    const powerFrom = from.kind === "extractor" && to.kind !== "extractor" ? toId : fromId;
-    const powerTo = powerFrom === fromId ? toId : fromId;
-    const wired = canWire(state, powerFrom, powerTo) === null && connectWire(state, powerFrom, powerTo);
-    state.wireFromId = null;
-    from.flash = Math.max(from.flash, 0.72);
-    to.flash = Math.max(to.flash, 0.72);
-    solveGrid(state, 0);
-    return wired ? "Pipe + wire locked" : "Pipe locked";
-  }
   if (!wireWhy) {
     connectWire(state, fromId, toId);
     state.wireFromId = null;
@@ -254,14 +246,7 @@ function linkNodes(state: GameState, fromId: string, toId: string): string | nul
     solveGrid(state, 0);
     return "Wire locked";
   }
-  if (!pipeWhy) {
-    connectPipe(state, fromId, toId);
-    state.wireFromId = null;
-    from.flash = Math.max(from.flash, 0.72);
-    to.flash = Math.max(to.flash, 0.72);
-    return "Pipe locked";
-  }
-  return wireWhy ?? pipeWhy;
+  return wireWhy;
 }
 
 export function setMode(state: GameState, mode: Mode): void {
@@ -289,6 +274,7 @@ export function clearSelection(state: GameState): void {
   state.selectedWireId = null;
   state.selectedPipeId = null;
   state.pendingBranchId = null;
+  state.beltEdit = null;
 }
 
 export function selectHex(state: GameState, hex: Hex): void {
@@ -311,11 +297,17 @@ export function confirmBuild(state: GameState): string | null {
   const err = placeStructure(state, state.buildKind, hex);
   if (err) return err;
   const def = getDef(state.buildKind);
+  const placed = state.tiles.get(hexKey(hex.q, hex.r));
   state.pendingBuildHex = null;
   state.buildKind = null;
   state.mode = "inspect";
+  if (placed?.structureId && isBeltKind(def.kind)) {
+    state.selectedHex = { q: hex.q, r: hex.r };
+    state.selectedStructureId = placed.structureId;
+    state.beltEdit = { id: placed.structureId, port: "in" };
+  }
   solveGrid(state, 0);
-  return `${def.name} online`;
+  return isBeltKind(def.kind) ? `${def.name} online · tap a neighbor for input` : `${def.name} online`;
 }
 
 export function cancelBuildPreview(state: GameState): void {
@@ -341,8 +333,19 @@ export function tryPipeSelectedExtractor(state: GameState): string | null {
   const id = state.selectedStructureId;
   const s = id ? state.structures.get(id) : undefined;
   if (!s || s.kind !== "extractor") return "Select an extractor";
-  if (autoPipeExtractor(state, s.id)) return "Pipe locked";
-  return "No pipe route to HQ";
+  if (autoPipeExtractor(state, s.id)) return "Conveyor route locked";
+  return "Lay conveyors to HQ and set their inputs and outputs";
+}
+
+export function beginBeltEdit(state: GameState, port: BeltPort): string | null {
+  const id = state.selectedStructureId;
+  const s = id ? state.structures.get(id) : undefined;
+  if (!s || !isBeltKind(s.kind)) return "Select a conveyor";
+  if (port === "in2" && s.kind !== "merger") return "This belt has one input";
+  state.beltEdit = { id: s.id, port };
+  if (port === "out") return "Tap a neighboring hex for output";
+  if (port === "in2") return "Tap a neighboring hex for the second input";
+  return "Tap a neighboring hex for input";
 }
 
 export function selectWire(state: GameState, wireId: string): void {
@@ -397,6 +400,31 @@ export function handleTapHex(
 ): string | null {
   const tile = state.tiles.get(hexKey(hex.q, hex.r));
   if (!tile) return null;
+
+  if (state.beltEdit) {
+    const belt = state.structures.get(state.beltEdit.id);
+    if (!belt) {
+      state.beltEdit = null;
+    } else if (hex.q === belt.q && hex.r === belt.r) {
+      state.beltEdit = null;
+      selectHex(state, hex);
+      return "Conveyor selected";
+    } else {
+      const msg = setBeltPort(state, belt.id, state.beltEdit.port, belt, hex);
+      if (msg && /set$/i.test(msg)) {
+        if (state.beltEdit.port === "in" && belt.beltOut == null) state.beltEdit = { id: belt.id, port: "out" };
+        else if (state.beltEdit.port === "in" && belt.kind === "merger" && belt.beltIn2 == null) {
+          state.beltEdit = { id: belt.id, port: "in2" };
+        } else if (state.beltEdit.port === "in2" && belt.beltOut == null) state.beltEdit = { id: belt.id, port: "out" };
+        else state.beltEdit = null;
+        selectHex(state, { q: belt.q, r: belt.r });
+        return state.beltEdit
+          ? `${msg} · tap a neighbor for ${state.beltEdit.port === "out" ? "output" : "the second input"}`
+          : msg;
+      }
+      return msg;
+    }
+  }
 
   if (state.mode === "inspect") {
     const pix = world ?? hexToPixel(hex.q, hex.r);
