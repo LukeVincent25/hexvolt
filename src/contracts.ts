@@ -70,6 +70,7 @@ export interface AudioEngine {
   contextState(): string;
   play(name: SfxName): void;
   setHum(load: number, brownout: boolean): void;
+  setMusic(active: boolean): void;
   tick(dt: number): void;
 }
 export type SfxName =

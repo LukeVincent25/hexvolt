@@ -353,7 +353,9 @@ export function tryFireSpecial(state: GameState, id: string): string | null {
   ensureStructureFx(s);
   if (!hasCapacitorBacking(state, s)) return "Needs a Capacitor on this grid";
   if ((s.specialCharge ?? 0) < 0.995) return "Special still charging";
-  if (!s.powered || s.powerRatio <= POWER_GATE) return "Turret unpowered";
+  if (!s.powered || s.powerRatio <= POWER_GATE) {
+    return s.kind === "railgun" || s.kind === "prism" || s.kind === "missile" ? "Needs Transformer" : "Turret unpowered";
+  }
   const origin = hexToPixel(s.q, s.r);
   const rangePx = turretRange(s, state);
   const target = findTarget(state, origin.x, origin.y, rangePx);

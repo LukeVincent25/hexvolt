@@ -4,8 +4,9 @@ import { canPlace, effectiveRange, fusionClearanceBlocked, getDef, inFusionClear
 import { canPipe, isPipeEndpoint } from "./economy";
 import { isClaimable } from "./game";
 import { canWire, generatorHasFreeOut, isPowerGenerator } from "./power";
+import { wireIsHighVoltage } from "./voltage";
 import { HEX_DIRS, hexCorners, hexEdgeIndex, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, PIPE_EDGE_LATERAL, pixelToHex } from "./hex";
-import { isBeltKind } from "./conveyors";
+import { isBeltKind, previewBeltPorts } from "./conveyors";
 import {
   generatorScore,
   isGeneratorKind,
@@ -926,7 +927,8 @@ function syncDrops(state: GameState): void {
   }
 }
 
-function wirePalette(tier: number): { core: number; glow: number } {
+function wirePalette(tier: number, hv = false): { core: number; glow: number } {
+  if (hv) return { core: 0xf5d0fe, glow: 0xe879f9 };
   if (tier === 3) return { core: 0xf3e8ff, glow: 0xc084fc };
   if (tier === 2) return { core: 0x7af0ff, glow: 0x22d3ee };
   return { core: 0xffc078, glow: 0xf59e0b };
@@ -946,9 +948,10 @@ function syncCables(state: GameState): void {
     const sa = state.structures.get(w.a);
     const sb = state.structures.get(w.b);
     if (!sa || !sb) continue;
-    const radius = w.tier === 3 ? 1.85 : w.tier === 2 ? 1.5 : 1.2;
+    const hv = wireIsHighVoltage(state, w);
+    const radius = hv ? 1.72 : w.tier === 3 ? 1.85 : w.tier === 2 ? 1.5 : 1.2;
     const selected = state.selectedWireId === w.id;
-    const sig = `${w.a}:${w.b}:${w.tier}:${selected ? 1 : 0}:${sa.q},${sa.r}:${sb.q},${sb.r}`;
+    const sig = `${w.a}:${w.b}:${w.tier}:${hv ? 1 : 0}:${selected ? 1 : 0}:${sa.q},${sa.r}:${sb.q},${sb.r}`;
     let group = wireMeshes.get(w.id);
     let curve = group?.userData.curve as THREE.CatmullRomCurve3 | undefined;
     const rebuild = !group || group.userData.sig !== sig || !curve;
@@ -958,7 +961,7 @@ function syncCables(state: GameState): void {
     const hitGeo = rebuild ? new THREE.TubeGeometry(curve!, 18, 5.2, 8, false) : null;
     if (!group) {
       group = new THREE.Group();
-      const pal = wirePalette(w.tier);
+      const pal = wirePalette(w.tier, hv);
       const core = new THREE.Mesh(
         coreGeo!,
         new THREE.MeshStandardMaterial({
@@ -1022,7 +1025,7 @@ function syncCables(state: GameState): void {
     const halo = group.getObjectByName("halo") as THREE.Mesh;
     const coreMat = core.material as THREE.MeshStandardMaterial;
     const haloMat = halo.material as THREE.MeshBasicMaterial;
-    const pal = wirePalette(w.tier);
+    const pal = wirePalette(w.tier, hv);
     const powered = w.flowW > 0.4 || w.load > 0.01 || sa.powered || sb.powered;
     if (w.overloaded || w.load > 1) {
       const flash = 0.55 + Math.sin(state.time * 16) * 0.45;
@@ -1035,7 +1038,7 @@ function syncCables(state: GameState): void {
       haloMat.opacity = 0.28 + flash * 0.22;
       halo.visible = true;
     } else if (!powered) {
-      coreMat.color.setHex(w.tier === 3 ? 0x6b6280 : w.tier === 2 ? 0x3a5560 : 0x6a4a32);
+      coreMat.color.setHex(hv ? 0x5b3a62 : w.tier === 3 ? 0x6b6280 : w.tier === 2 ? 0x3a5560 : 0x6a4a32);
       coreMat.emissive.setHex(0x000000);
       coreMat.emissiveIntensity = 0;
       coreMat.metalness = 0.35;
@@ -1841,10 +1844,11 @@ function syncOverlay(state: GameState): void {
     const ok = tile && tile.visible && canPlace(state, state.buildKind, pending) === null;
     if (tile && ok) {
       cachedOutline(`pending:${tile.q},${tile.r}`, tile, 0xfde68a, 0.98, 2.4, HEX_SIZE * 0.96);
-      const key = `${state.buildKind}`;
+      const beltPorts = isBeltKind(state.buildKind) ? previewBeltPorts(state, pending, state.buildKind) : { inn: 3, inn2: 4, out: 0 };
+      const key = `${state.buildKind}:${beltPorts.inn ?? "-"}:${beltPorts.inn2 ?? "-"}:${beltPorts.out ?? "-"}`;
       if (!ghostModel || ghostKey !== key) {
         if (ghostModel) overlayGroup.remove(ghostModel);
-        ghostModel = createStructureModel(state.buildKind, 0, null, null, true, { inn: 3, inn2: 4, out: 0 });
+        ghostModel = createStructureModel(state.buildKind, 0, null, null, true, beltPorts);
         ghostKey = key;
         hologramize(ghostModel, true);
       }

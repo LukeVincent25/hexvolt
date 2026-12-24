@@ -305,6 +305,10 @@ function placeNow(state: GameState, kind: StructureKind, hex: Hex): string | nul
   state.selectedStructureId = null;
   state.beltEdit = null;
   solveGrid(state, 0);
+  if (kind === "conveyor" || kind === "merger") {
+    const placed = state.structures.get(state.tiles.get(hexKey(hex.q, hex.r))?.structureId ?? "");
+    if (placed && placed.beltIn != null && placed.beltOut != null) return `${getDef(kind).name} aligned`;
+  }
   return `${getDef(kind).name} placed`;
 }
 
@@ -342,7 +346,7 @@ export function tryPipeSelectedExtractor(state: GameState): string | null {
   const s = id ? state.structures.get(id) : undefined;
   if (!s || s.kind !== "extractor") return "Select an extractor";
   if (autoPipeExtractor(state, s.id)) return "Conveyor route locked";
-  return "Lay conveyors to HQ and set their inputs and outputs";
+  return "Lay conveyors to HQ — belts auto-align toward the base";
 }
 
 export function beginBeltEdit(state: GameState, port?: BeltPort): string | null {

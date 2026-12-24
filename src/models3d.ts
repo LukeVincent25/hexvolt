@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { beltCurveLocal, beltTurns } from "./conveyors";
 import {
   HEX_SIZE,
   type Biome,
@@ -459,6 +460,7 @@ const PLINTH_ACCENT: Partial<Record<StructureKind, number>> = {
   radar: 0x67e8f9,
   refinery: 0xfbbf24,
   beacon: 0x34d399,
+  transformer: 0xe879f9,
   emp: 0xc084fc,
   flak: 0xfb923c,
   missile: 0xfde68a,
@@ -1743,6 +1745,77 @@ function beltYaw(dir: number): number {
   return Math.atan2(x, z);
 }
 
+function addBeltRun(
+  g: THREE.Group,
+  inn: number,
+  out: number,
+  chevronMat: THREE.Material,
+  railMat: THREE.Material,
+  runnerMat: THREE.Material,
+): void {
+  const samples = beltCurveLocal(inn, out, HEX_R * 0.9, beltTurns(inn, out) ? 14 : 8);
+  const pts = samples.map((p) => new THREE.Vector3(p.x, 1.78, p.z));
+  if (pts.length < 2) return;
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const runner = new THREE.Mesh(new THREE.TubeGeometry(curve, 22, 3.15, 7, false), runnerMat);
+  runner.name = "beltRunner";
+  runner.castShadow = false;
+  g.add(runner);
+  for (const side of [-1, 1]) {
+    const railPts = samples.map((p, i) => {
+      const yaw = p.yaw;
+      const nx = Math.cos(yaw) * 4.55 * side;
+      const nz = -Math.sin(yaw) * 4.55 * side;
+      return new THREE.Vector3(p.x + nx, 2.02, p.z + nz);
+    });
+    if (railPts.length >= 2) {
+      const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 18, 0.42, 5, false), railMat);
+      rail.castShadow = false;
+      g.add(rail);
+    }
+  }
+  const chevrons = 5;
+  for (let i = 0; i < chevrons; i++) {
+    const chev = mesh(boxGeo(3.8, 0.26, 2.6), chevronMat, 0, 2.18, 0, false);
+    chev.name = "beltChevron";
+    chev.userData.slot = i;
+    chev.userData.curve = samples.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw }));
+    g.add(chev);
+  }
+}
+
+function createTransformer(tier: number): THREE.Group {
+  const g = new THREE.Group();
+  g.userData.kind = "transformer";
+  const body = std(0x2a2438, { metal: 0.58, rough: 0.34 });
+  const metal = std(0x9aa3b5, { metal: 0.76, rough: 0.26 });
+  g.add(pad(HEX_R * 0.56, 1.55, 0x1a1624));
+  g.add(mesh(boxGeo(13.4, 6.2, 9.2), body, 0, 4.6, 0));
+  g.add(mesh(boxGeo(14.1, 0.7, 9.8), metal, 0, 8.0, 0));
+  g.add(mesh(cylGeo(2.1, 2.3, 7.4, 10), std(0xc084fc, { metal: 0.28, rough: 0.22, emissive: 0xa855f7, eInt: 0.55 }), -3.4, 11.4, 0));
+  g.add(mesh(cylGeo(2.1, 2.3, 7.4, 10), std(0xf0abfc, { metal: 0.28, rough: 0.22, emissive: 0xe879f9, eInt: 0.7 }), 3.4, 11.4, 0));
+  g.add(mesh(cylGeo(0.55, 0.7, 2.6, 8), metal, -3.4, 16.1, 0));
+  g.add(mesh(cylGeo(0.55, 0.7, 2.6, 8), metal, 3.4, 16.1, 0));
+  const lv = mesh(sphGeo(0.85, 8, 6), std(0xf59e0b, { emissive: 0xf59e0b, eInt: 1.05 }), -5.6, 6.4, 4.8, false);
+  lv.name = "lvPort";
+  g.add(lv);
+  const hv = mesh(sphGeo(0.95, 8, 6), std(0xe879f9, { emissive: 0xd946ef, eInt: 1.25 }), 5.6, 6.4, 4.8, false);
+  hv.name = "hvPort";
+  g.add(hv);
+  const core = mesh(octGeo(1.15), std(0xf5d0fe, { emissive: 0xe879f9, eInt: 1.15 }), 0, 9.4, 0, false);
+  core.name = "core";
+  markSpin(core, "y", 1.6 + tier * 0.3);
+  g.add(core);
+  if (tier >= 1) {
+    const halo = mesh(torusGeo(4.4, 0.18, 6, 16), std(0xe879f9, { emissive: 0xd946ef, eInt: 0.9 }), 0, 9.2, 0, false);
+    halo.rotation.x = Math.PI / 2;
+    markSpin(halo, "y", 1.1);
+    g.add(halo);
+  }
+  addAnchor(g, 16.8);
+  return g;
+}
+
 function createConveyor(tier: number, ports: BeltModelPorts | null, merger: boolean): THREE.Group {
   const g = new THREE.Group();
   g.userData.kind = merger ? "merger" : "conveyor";
@@ -1753,25 +1826,20 @@ function createConveyor(tier: number, ports: BeltModelPorts | null, merger: bool
   belt.rotation.y = Math.PI / 6;
   belt.name = "beltDeck";
   g.add(belt);
-  const runYaw = ports?.out != null ? beltYaw(ports.out) : ports?.inn != null ? beltYaw(oppositeVisual(ports.inn)) : 0;
-  const runner = mesh(boxGeo(9.2, 0.55, HEX_R * 1.55), std(0x111827, { metal: 0.28, rough: 0.55 }), 0, 1.72, 0, false);
-  runner.rotation.y = runYaw;
-  runner.name = "beltRunner";
-  g.add(runner);
+  const runnerMat = std(0x1f2937, { metal: 0.32, rough: 0.48, emissive: 0x334155, eInt: 0.18 });
   const railMat = std(0xcbd5e1, { metal: 0.72, rough: 0.26 });
-  for (const side of [-5.1, 5.1]) {
-    const rail = mesh(boxGeo(1.15, 1.35, HEX_R * 1.5), railMat, Math.cos(runYaw) * side, 1.95, -Math.sin(runYaw) * side, false);
-    rail.rotation.y = runYaw;
-    g.add(rail);
-  }
   const chevronMat = std(0xfbbf24, { metal: 0.2, rough: 0.3, emissive: 0xf59e0b, eInt: 0.85 });
-  for (let i = 0; i < 5; i++) {
-    const chev = mesh(boxGeo(4.6, 0.28, 3.2), chevronMat, 0, 2.05, 0, false);
-    chev.rotation.y = runYaw;
-    chev.name = "beltChevron";
-    chev.userData.slot = i;
-    chev.userData.yaw = runYaw;
-    g.add(chev);
+  const out = ports?.out ?? null;
+  const inn = ports?.inn ?? null;
+  const inn2 = merger ? (ports?.inn2 ?? null) : null;
+  if (inn != null && out != null && inn !== out) addBeltRun(g, inn, out, chevronMat, railMat, runnerMat);
+  if (inn2 != null && out != null && inn2 !== out) addBeltRun(g, inn2, out, chevronMat, railMat, runnerMat);
+  if ((inn == null || out == null) && inn2 == null) {
+    const runYaw = out != null ? beltYaw(out) : inn != null ? beltYaw(oppositeVisual(inn)) : 0;
+    const runner = mesh(boxGeo(9.2, 0.55, HEX_R * 1.55), runnerMat, 0, 1.72, 0, false);
+    runner.rotation.y = runYaw;
+    runner.name = "beltRunner";
+    g.add(runner);
   }
   const mark = (dir: number | null, color: number, name: string) => {
     if (dir == null) return;
@@ -1781,9 +1849,9 @@ function createConveyor(tier: number, ports: BeltModelPorts | null, merger: bool
     arrow.name = name;
     g.add(arrow);
   };
-  mark(ports?.inn ?? null, 0x34d399, "beltIn");
-  if (merger) mark(ports?.inn2 ?? null, 0x6ee7b7, "beltIn2");
-  mark(ports?.out ?? null, 0xf59e0b, "beltOut");
+  mark(inn, 0x34d399, "beltIn");
+  if (merger) mark(inn2, 0x6ee7b7, "beltIn2");
+  mark(out, 0xf59e0b, "beltOut");
   if (tier >= 1) {
     const lamp = mesh(sphGeo(1.1), std(0x7af0ff, { emissive: 0x22d3ee, eInt: 1.2 }), 0, 2.6, 0, false);
     lamp.name = "core";
@@ -1876,6 +1944,9 @@ export function createStructureModel(
       break;
     case "missile":
       root = createMissile(t, branch);
+      break;
+    case "transformer":
+      root = createTransformer(t);
       break;
     case "conveyor":
       root = createConveyor(t, belt, false);
@@ -2691,10 +2762,24 @@ export function animateModel(
     }
     if (obj.name === "beltChevron") {
       const slot = (obj.userData.slot as number | undefined) ?? 0;
-      const yaw = (obj.userData.yaw as number | undefined) ?? 0;
-      const travel = -HEX_R * 0.72 + ((time * 10 + slot * 7.2) % (HEX_R * 1.44));
-      obj.position.x = Math.sin(yaw) * travel;
-      obj.position.z = Math.cos(yaw) * travel;
+      const curve = obj.userData.curve as { x: number; z: number; yaw: number }[] | undefined;
+      if (curve && curve.length >= 2) {
+        const t = ((time * 0.42 + slot / 5) % 1 + 1) % 1;
+        const idx = t * (curve.length - 1);
+        const i0 = Math.floor(idx);
+        const i1 = Math.min(curve.length - 1, i0 + 1);
+        const f = idx - i0;
+        const a = curve[i0]!;
+        const b = curve[i1]!;
+        obj.position.x = a.x + (b.x - a.x) * f;
+        obj.position.z = a.z + (b.z - a.z) * f;
+        obj.rotation.y = a.yaw + (b.yaw - a.yaw) * f;
+      } else {
+        const yaw = (obj.userData.yaw as number | undefined) ?? 0;
+        const travel = -HEX_R * 0.72 + ((time * 10 + slot * 7.2) % (HEX_R * 1.44));
+        obj.position.x = Math.sin(yaw) * travel;
+        obj.position.z = Math.cos(yaw) * travel;
+      }
     }
     if (obj.name === "flow") {
       const i = (obj.userData.flow as number | undefined) ?? 0;

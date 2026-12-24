@@ -20,6 +20,7 @@ const STRUCTURES: StructureKind[] = [
   "nuclear",
   "pylon",
   "capacitor",
+  "transformer",
   "extractor",
   "relay",
   "radar",

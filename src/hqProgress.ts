@@ -78,6 +78,7 @@ const KIND_TIER: Record<StructureKind, HqTier> = {
   merger: 6,
   relay: 7,
   beacon: 8,
+  transformer: 8,
   fusion: 9,
   railgun: 9,
   prism: 9,
@@ -98,7 +99,7 @@ export const UNLOCKS_AT: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, string[]> = 
   5: ["Geothermal Well", "Tidal Array", "Scanner Array"],
   6: ["EMP Disruptor", "Ore Refinery", "Conveyor Merger"],
   7: ["Overclock Relay"],
-  8: ["Superconductor Wire (5200 W)", "Repair Beacon", "Path mastery upgrades"],
+  8: ["Superconductor Wire (5200 W)", "Repair Beacon", "Transformer", "Path mastery upgrades"],
   9: ["Fusion Reactor", "Hyper Railgun", "Prism Beam Laser", "Seeker Battery"],
   10: ["Nuclear Core", "Core overcharge", "HQ output 150 W", "Reinforced HQ integrity"],
 };
@@ -139,6 +140,7 @@ export const UNLOCK_CARDS: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, UnlockCard
     { key: "wire3", icon: "wire", name: "Superconductor", blurb: "Zero-loss backbone cable rated for 5200 W." },
     { key: "beacon", icon: "beacon", name: "Repair Beacon", blurb: "Repairs nearby structures over time." },
     { key: "upgrade3", icon: "upgrade", name: "Path Mastery", blurb: "The chosen path can take its second evolution." },
+    { key: "transformer", icon: "transformer", name: "Transformer", blurb: "Steps standard power up to high voltage for advanced turrets." },
   ],
   9: [
     { key: "fusion", icon: "fusion", name: "Fusion Reactor", blurb: "Reliable 150 W plant that needs six empty neighbor hexes." },
@@ -159,7 +161,7 @@ export function newTechKeys(tier: number): string[] {
   if (tier === 5) return ["geothermal", "tidal", "radar"];
   if (tier === 6) return ["emp", "refinery", "merger"];
   if (tier === 7) return ["relay"];
-  if (tier === 8) return ["wire3", "beacon"];
+  if (tier === 8) return ["wire3", "beacon", "transformer"];
   if (tier === 9) return ["fusion", "railgun", "prism", "missile"];
   if (tier === 10) return ["nuclear"];
   return [];

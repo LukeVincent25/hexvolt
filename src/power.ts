@@ -3,6 +3,14 @@ import { requiredWireHqTier } from "./hqProgress";
 import { clamp, dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, uid } from "./hex";
 import { profileFor, storeCapacity } from "./upgrades";
 import {
+  TRANSFORMER_HV_W,
+  isHvNode,
+  isTransformer,
+  needsHighVoltage,
+  voltageLinkError,
+  wireIsHighVoltage,
+} from "./voltage";
+import {
   CAPACITOR_JOULES,
   GENERATOR_BUDGET_W,
   GENERATOR_OUT_WIRES,
@@ -87,12 +95,17 @@ function tileFor(state: GameState, s: Structure): Tile {
   };
 }
 
-function isGeneratorNode(s: Structure): boolean {
+function isGeneratorNode(s: Structure, hv = false): boolean {
+  if (hv) return isTransformer(s.kind) && s.powered;
   if (s.kind === "hq" || s.id === HQ_ID) return true;
   return Boolean(structureDef(s.kind)?.isGenerator);
 }
 
-function generatorWatts(state: GameState, s: Structure): number {
+function generatorWatts(state: GameState, s: Structure, hv = false): number {
+  if (hv) {
+    if (!isTransformer(s.kind) || !s.powered) return 0;
+    return TRANSFORMER_HV_W * Math.max(0.2, s.powerRatio || 1);
+  }
   if (!isGeneratorNode(s)) return 0;
   let produced = 0;
   try {
@@ -227,6 +240,8 @@ function topologyError(
   }
   if (wireCount(state, a) >= profileFor(sa).linkCap) return "Link capacity full";
   if (wireCount(state, b) >= profileFor(sb).linkCap) return "Link capacity full";
+  const volt = voltageLinkError(sa, sb);
+  if (volt) return volt;
   return null;
 }
 
@@ -274,22 +289,37 @@ function keepFrac(loss: number): number {
   return Math.max(1e-6, 1 - loss);
 }
 
-function buildAdjacency(state: GameState): Map<string, string[]> {
+function wireFitsSide(state: GameState, w: Wire, hv: boolean): boolean {
+  return wireIsHighVoltage(state, w) === hv;
+}
+
+function nodeFitsSide(s: Structure, hv: boolean): boolean {
+  if (hv) return isHvNode(s.kind);
+  return !needsHighVoltage(s.kind);
+}
+
+function buildAdjacency(state: GameState, hv = false): Map<string, string[]> {
   const adj = new Map<string, string[]>();
-  for (const id of state.structures.keys()) adj.set(id, []);
+  for (const s of state.structures.values()) {
+    if (nodeFitsSide(s, hv)) adj.set(s.id, []);
+  }
   for (const w of state.wires) {
-    if (!state.structures.has(w.a) || !state.structures.has(w.b)) continue;
+    if (!wireFitsSide(state, w, hv)) continue;
+    if (!adj.has(w.a) || !adj.has(w.b)) continue;
     adj.get(w.a)!.push(w.b);
     adj.get(w.b)!.push(w.a);
   }
   return adj;
 }
 
-function buildForward(state: GameState): Map<string, string[]> {
+function buildForward(state: GameState, hv = false): Map<string, string[]> {
   const adj = new Map<string, string[]>();
-  for (const id of state.structures.keys()) adj.set(id, []);
+  for (const s of state.structures.values()) {
+    if (nodeFitsSide(s, hv)) adj.set(s.id, []);
+  }
   for (const w of state.wires) {
-    if (!state.structures.has(w.a) || !state.structures.has(w.b)) continue;
+    if (!wireFitsSide(state, w, hv)) continue;
+    if (!adj.has(w.a) || !adj.has(w.b)) continue;
     adj.get(w.a)!.push(w.b);
   }
   return adj;
@@ -310,7 +340,7 @@ function buildLinks(state: GameState, ids: string[]): Map<string, WireLink[]> {
 function connectedComponents(state: GameState, adj: Map<string, string[]>): string[][] {
   const seen = new Set<string>();
   const components: string[][] = [];
-  for (const start of state.structures.keys()) {
+  for (const start of adj.keys()) {
     if (seen.has(start)) continue;
     const ids: string[] = [];
     const queue = [start];
@@ -337,12 +367,13 @@ function hopsFromGenerators(
   state: GameState,
   ids: string[],
   adj: Map<string, string[]>,
+  hv = false,
 ): Map<string, number> {
   const hop = new Map<string, number>();
   const queue: string[] = [];
   for (const id of ids) {
     const s = state.structures.get(id);
-    if (!s || !isGeneratorNode(s)) continue;
+    if (!s || !isGeneratorNode(s, hv)) continue;
     hop.set(id, 0);
     queue.push(id);
   }
@@ -416,7 +447,7 @@ function dischargeCapacitors(caps: Structure[], deficitW: number, dt: number): n
   return provided;
 }
 
-function applyPower(state: GameState, net: NetworkSolve): void {
+function applyPower(state: GameState, net: NetworkSolve, hv = false): void {
   for (const id of net.ids) {
     const s = state.structures.get(id);
     if (!s) continue;
@@ -427,9 +458,10 @@ function applyPower(state: GameState, net: NetworkSolve): void {
     if (s.specialReadyT == null) s.specialReadyT = 0;
     if (s.overdriveT == null) s.overdriveT = 0;
     if (s.capacitorBacked == null) s.capacitorBacked = false;
-    if (isGeneratorNode(s)) {
+    if (hv && isTransformer(s.kind)) continue;
+    if (isGeneratorNode(s, hv)) {
       s.powered = true;
-      s.powerRatio = 1;
+      s.powerRatio = hv ? Math.max(s.powerRatio, net.powerRatio) : 1;
       continue;
     }
     if (!net.powered || !net.hop.has(s.id)) {
@@ -637,13 +669,15 @@ function routeNetworkFlows(
   state: GameState,
   ids: string[],
   links: Map<string, WireLink[]>,
+  hv = false,
 ): void {
   const generators = new Set<string>();
   const loads: { id: string; demandW: number }[] = [];
   for (const id of ids) {
     const s = state.structures.get(id);
     if (!s) continue;
-    if (isGeneratorNode(s)) generators.add(id);
+    if (isGeneratorNode(s, hv)) generators.add(id);
+    if (hv && isTransformer(s.kind)) continue;
     const demandW = loadWatts(s);
     if (demandW > 0) loads.push({ id, demandW });
   }
@@ -688,13 +722,14 @@ function applyWireLoads(state: GameState, ids: string[]): { overload: boolean; t
   return { overload, throttle };
 }
 
-function solveNetwork(
+function solveNetworkSide(
   state: GameState,
   ids: string[],
   adj: Map<string, string[]>,
   dt: number,
+  hv: boolean,
 ): NetworkSolve {
-  const hop = hopsFromGenerators(state, ids, buildForward(state));
+  const hop = hopsFromGenerators(state, ids, buildForward(state, hv), hv);
   let genW = 0;
   let demandW = 0;
   let hasGenerator = false;
@@ -704,17 +739,17 @@ function solveNetwork(
   for (const id of ids) {
     const s = state.structures.get(id);
     if (!s) continue;
-    if (isGeneratorNode(s)) {
+    if (isGeneratorNode(s, hv)) {
       hasGenerator = true;
-      genW += generatorWatts(state, s);
+      genW += generatorWatts(state, s, hv);
     }
-    const fed = isGeneratorNode(s) || hop.has(id);
+    const fed = isGeneratorNode(s, hv) || hop.has(id);
     if (fed && (s.kind === "capacitor" || storeCapacity(s) > 0)) {
       const limit = capLimit(s);
       s.storedJ = clamp(Number.isFinite(s.storedJ) ? s.storedJ : 0, 0, limit);
       caps.push(s);
     }
-    if (fed) demandW += loadWatts(s);
+    if (fed && !(hv && isTransformer(s.kind))) demandW += loadWatts(s);
   }
 
   for (const id of ids) {
@@ -746,11 +781,11 @@ function solveNetwork(
       hasGenerator: false,
       hop,
     };
-    applyPower(state, net);
+    applyPower(state, net, hv);
     return net;
   }
 
-  routeNetworkFlows(state, ids, links);
+  routeNetworkFlows(state, ids, links, hv);
   let routedLossW = networkLineLossW(state, ids);
   const routed = ids.some((id) => {
     const node = state.structures.get(id);
@@ -809,7 +844,7 @@ function solveNetwork(
     hasGenerator,
     hop,
   };
-  applyPower(state, net);
+  applyPower(state, net, hv);
   return net;
 }
 
@@ -1044,7 +1079,13 @@ export function solveGrid(state: GameState, dt: number): void {
     w.overloaded = false;
   }
 
-  const adj = buildAdjacency(state);
+  for (const s of state.structures.values()) {
+    if (!needsHighVoltage(s.kind)) continue;
+    s.powered = false;
+    s.powerRatio = 0;
+  }
+
+  const adj = buildAdjacency(state, false);
   const components = connectedComponents(state, adj);
   const nets: NetworkSolve[] = [];
 
@@ -1057,9 +1098,20 @@ export function solveGrid(state: GameState, dt: number): void {
   let turretsMissingCap = 0;
 
   for (const ids of components) {
-    const net = solveNetwork(state, ids, adj, step);
+    const net = solveNetworkSide(state, ids, adj, step, false);
     nets.push(net);
     supplyW += net.supplyW;
+    demandW += net.demandW;
+    lineLossW += net.lineLossW;
+    if (net.brownout) brownout = true;
+    if (net.overload) overload = true;
+  }
+
+  const hvAdj = buildAdjacency(state, true);
+  const hvComponents = connectedComponents(state, hvAdj);
+  for (const ids of hvComponents) {
+    const net = solveNetworkSide(state, ids, hvAdj, step, true);
+    nets.push(net);
     demandW += net.demandW;
     lineLossW += net.lineLossW;
     if (net.brownout) brownout = true;

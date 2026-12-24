@@ -25,6 +25,7 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --hq-bar-h: 18px;
+  --hq-energy-h: 11px;
   --hud-h: 98px;
   --dock-h: 52px;
   --strip-h: 72px;
@@ -124,7 +125,7 @@ button:disabled {
 
 .hv-hud {
   position: absolute;
-  top: calc(var(--safe-t) + var(--hq-bar-h) + 4px);
+  top: calc(var(--safe-t) + var(--hq-bar-h) + var(--hq-energy-h) + 4px);
   left: calc(var(--safe-l) + 6px);
   right: calc(var(--safe-r) + 6px);
   height: auto;
@@ -2376,7 +2377,7 @@ button:active {
   left: 0;
   right: 0;
   z-index: 29;
-  height: calc(var(--safe-t) + var(--hq-bar-h));
+  height: calc(var(--safe-t) + var(--hq-bar-h) + var(--hq-energy-h));
   padding: var(--safe-t) 0 0;
   pointer-events: none;
   background: linear-gradient(180deg, rgba(4, 8, 14, 0.96), rgba(6, 10, 18, 0.88));
@@ -2507,6 +2508,75 @@ button:active {
 .hv-hqbar.is-critical .hv-hqbar-warn {
   color: #fff;
   animation: hv-hq-warn 0.42s ease-in-out infinite;
+}
+
+.hv-hqenergy {
+  position: relative;
+  height: var(--hq-energy-h);
+  overflow: hidden;
+  background: rgba(5, 10, 18, 0.96);
+  box-shadow: inset 0 1px 0 rgba(0, 240, 255, 0.12);
+}
+
+.hv-hqenergy-track {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 10px, transparent 10px 12px),
+    rgba(6, 14, 22, 0.94);
+}
+
+.hv-hqenergy-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: linear-gradient(90deg, #0e7490, #22d3ee 46%, #7af0ff 78%, #fde68a);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.42);
+  transition: width 180ms linear, background 220ms ease, box-shadow 220ms ease;
+}
+
+.hv-hqenergy.is-hot .hv-hqenergy-fill {
+  background: linear-gradient(90deg, #b45309, #f59e0b 48%, #fde68a);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
+}
+
+.hv-hqenergy.is-ready .hv-hqenergy-fill,
+.hv-hqenergy.is-max .hv-hqenergy-fill {
+  background: linear-gradient(90deg, #047857, #00ff9d 42%, #9af7ff);
+  box-shadow: 0 0 12px rgba(0, 255, 157, 0.5);
+}
+
+.hv-hqenergy-meta {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #e8fbff;
+  text-shadow: 0 1px 0 rgba(2, 8, 12, 0.85), 0 0 8px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.hv-hqenergy-kicker {
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+}
+
+.hv-hqenergy-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.hv-hqenergy.is-max .hv-hqenergy-label {
+  color: #d1fae5;
 }
 
 @keyframes hv-hq-throb {

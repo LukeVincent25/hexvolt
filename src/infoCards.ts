@@ -46,6 +46,7 @@ const CATEGORY_OF: Record<StructureKind, InfoCategory> = {
   nuclear: "generators",
   pylon: "utility",
   capacitor: "utility",
+  transformer: "utility",
   extractor: "extractor",
   relay: "utility",
   radar: "utility",
@@ -78,13 +79,13 @@ const CATEGORY_LABEL: Record<InfoCategory, string> = {
 const ATTACK_STYLE: Partial<Record<StructureKind, string>> = {
   pulse: "Fast twin-barrel autocannon. High fire rate, short reach.",
   tesla: "Chain lightning that jumps between nearby enemies.",
-  railgun: "Long-range hyper-lance. Slow, heavy single shots.",
+  railgun: "Long-range hyper-lance. Slow, heavy single shots. Needs high voltage from a Transformer.",
   mortar: "Arcing splash shells that punish clustered packs.",
   cryo: "Chill field with modest damage and a strong slow.",
-  prism: "Ramping beam that cooks armor the longer it holds.",
+  prism: "Ramping beam that cooks armor the longer it holds. Needs high voltage from a Transformer.",
   emp: "Shock pulse that strips shields and briefly stuns.",
   flak: "Airburst shells that punish drone packs.",
-  missile: "Homing missiles with heavy hits on gunships and bosses.",
+  missile: "Homing missiles with heavy hits on gunships and bosses. Needs high voltage from a Transformer.",
 };
 
 export const SPECIAL_BLURBS: Partial<Record<StructureKind, string>> = {
@@ -112,8 +113,9 @@ const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
   nuclear:
     "Top-tier plant. Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
   pylon: "Branches the grid. Draws 5 W to stay live. Use a Relay Pylon when a generator already has its 1 wire out.",
-  conveyor: "Tap claimed hexes to lay belts. Tap a belt, then tap a glowing side for input and another for output.",
-  merger: "Later belt junction. Tap the tile, then tap glowing sides for two inputs and one output.",
+  transformer: "Steps standard grid power up to high voltage. Railguns, Prism Lasers, and Seeker Batteries only accept HV from a Transformer.",
+  conveyor: "Tap claimed hexes to lay belts. New belts auto-align from extractors toward HQ and curve when the path turns. Tap a glowing side to retune.",
+  merger: "Later belt junction. Auto-aligns two inputs and one output. Tap a glowing side to retune.",
   capacitor: "Stores surplus joules to ride out a brownout and backs turret Overcharge on its grid.",
   extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W. Ore needs a conveyor route to HQ.",
   relay: "Adjacent turrets fire faster while this relay is powered. Draws 32 W.",
