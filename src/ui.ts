@@ -331,8 +331,8 @@ const CURRENCY_ICONS = {
 };
 
 const currencyState = {
-  iron: { shown: 140, pending: 0, lastFlush: 0 },
-  crystal: { shown: 22, pending: 0, lastFlush: 0 },
+  iron: { shown: 168, pending: 0, lastFlush: 0 },
+  crystal: { shown: 24, pending: 0, lastFlush: 0 },
   rare: { shown: 0, pending: 0, lastFlush: 0 },
 };
 
@@ -1413,8 +1413,8 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
 
   const hud = el("header", "hv-hud hv-glass");
   const stats = el("div", "hv-stats-inline");
-  const iron = currencyPill("iron", "140");
-  const crystal = currencyPill("crystal", "22");
+  const iron = currencyPill("iron", "168");
+  const crystal = currencyPill("crystal", "24");
   const rare = currencyPill("rare", "0");
   const gridText = el("span", "hv-stat-i hv-grid-readout");
   const gridIco = el("span", "hv-cur-ico");
@@ -1423,7 +1423,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   gridCap.hidden = true;
   gridIco.innerHTML = CURRENCY_ICONS.bolt;
   gridText.append(gridIco, gridVal, gridCap);
-  const waveTimer = el("span", "hv-stat-i hv-wave-timer", "WAVE 1 · 1:15");
+  const waveTimer = el("span", "hv-stat-i hv-wave-timer", "WAVE 1 · 1:20");
   stats.append(iron, crystal, rare, gridText, waveTimer);
 
   const menuBtn = btn("hv-icon-btn", "Menu");
@@ -2283,8 +2283,8 @@ function syncIntel(state: GameState): void {
       chip.append(el("span", "hv-intel-name", intel.name.split(" ")[0] ?? intel.name), el("span", "hv-intel-count", `×${group.count}`));
       bindLongPress(
         chip,
-        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
-        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
+        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
+        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
       );
       return chip;
     }),

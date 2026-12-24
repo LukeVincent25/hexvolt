@@ -385,12 +385,12 @@ export function tierAccentCss(tier: number, branch: TurretBranch | null): string
 export const MAP_RADIUS = 9;
 export const HEX_SIZE = 28;
 export const HQ_GEN_W = 300;
-export const START_IRON = 140;
-export const START_CRYSTAL = 22;
+export const START_IRON = 168;
+export const START_CRYSTAL = 24;
 export const START_RARE = 0;
 export const HQ_HP = 140;
-export const PREP_SECONDS = 75;
-export const WAVE_GAP_SECONDS = 50;
+export const PREP_SECONDS = 80;
+export const WAVE_GAP_SECONDS = 54;
 export const MAX_WAVES = 28;
 export const WIRE_RANGE = 3.05;
 export const PIPE_RANGE = 3.05;
