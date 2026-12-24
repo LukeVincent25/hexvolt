@@ -245,7 +245,7 @@ export function spectrumCss(score: number): string {
 }
 
 export function projectedWatts(state: GameState, kind: StructureKind, tile: Tile, baseW: number): number {
-  return Math.max(1, Math.round(baseW * efficiencyMul(generatorScore(state, kind, tile))));
+  return Math.max(1, Math.min(baseW, Math.round(baseW * efficiencyMul(generatorScore(state, kind, tile)))));
 }
 
 export function terrainFacts(tile: Tile, state?: GameState): string {

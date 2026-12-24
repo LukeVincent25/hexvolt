@@ -176,7 +176,7 @@ export function terrainTraitCopy(state: GameState, tile: Tile, trait: TerrainTra
   return {
     title: "Efficiency",
     badge: "Output",
-    body: "Efficiency is how well this hex suits the selected generator. The rating scales Watt output: a poor site can fall to 40% of base Watts, and a peak site can reach 190%.",
+    body: "Efficiency is how well this hex suits the selected generator. The rating scales Watt output up to the 150 W rated cap: a poor site can fall to 40% of base Watts, and a good site reaches full output for one turret.",
     extras: [
       scoreLine(state, tile, "windTurbine", "Wind Turbine"),
       scoreLine(state, tile, "solarArray", "Solar Array"),

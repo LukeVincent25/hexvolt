@@ -211,6 +211,7 @@ export function buildStats(kind: StructureKind): StatSquare[] {
   const stats: StatSquare[] = [costStat(payLabel(costBits(d.costIron, d.costCrystal)), "Cost", costBits(d.costIron, d.costCrystal))];
   if (d.isGenerator) {
     stats.push(powerStat(`+${formatWatts(d.genW)}`, "Output", d.genW));
+    stats.push(specialStat("1 wire", "Out", "This generator sends power on only 1 wire. Branch the rest of the base through a Relay Pylon."));
     stats.push(specialStat("Geo", "Terrain", biomeBody(undefined, kind)));
   } else if (kind === "capacitor") {
     stats.push(powerStat(`${CAPACITOR_JOULES} J`, "Capacity"));

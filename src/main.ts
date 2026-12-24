@@ -399,7 +399,7 @@ function boot(): void {
       } else if (msg?.includes("reversed")) audio.play("chirp");
       else if (state.wires.length > beforeWires || state.pipes.length > beforePipes) audio.play("wire");
       else if (state.pipes.length > beforePipes) audio.play("wire");
-      else if (msg && /need|cannot|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor|must face|already/i.test(msg)) {
+      else if (msg && /need|cannot|Select|range|iron|crystal|occupied|fog|impassable|unclaimed|Extractor|must face|already|Generator|Pylon|wire out/i.test(msg)) {
         audio.play("deny");
       } else if (msg && /online|claimed|placed/i.test(msg)) audio.play(msg.includes("claimed") ? "claim" : "place");
       else if (msg && /Input|Output|side|reset/i.test(msg)) audio.play("chirp");
@@ -414,7 +414,7 @@ function boot(): void {
       }
       const ok = rerouteWire(state, wireId, end, targetId);
       audio.play(ok ? "wire" : "deny");
-      showToast(ok ? "Wire rerouted" : "Cannot reroute there");
+      showToast(ok ? "Wire rerouted" : "Cannot reroute there · generators send only 1 wire, branch with a Relay Pylon");
     },
     onReroutePipe: (pipeId, end, targetId) => {
       if (!targetId) {

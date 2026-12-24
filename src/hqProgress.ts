@@ -1,7 +1,7 @@
 /** HQ base-tier progression: surplus Watts charge the core across 10 tiers. */
 
 import { hexToPixel } from "./hex";
-import type { GameState, HqTier, StructureKind, WireTier } from "./types";
+import { GENERATOR_BUDGET_W, type GameState, type HqTier, type StructureKind, type WireTier } from "./types";
 
 export type { HqTier };
 
@@ -31,16 +31,16 @@ export const HQ_BOSS_BOUNTY_KJ: Record<"titan" | "leviathan" | "dreadnought", nu
 };
 
 export const HQ_GEN_BY_TIER: Record<HqTier, number> = {
-  1: 300,
-  2: 320,
-  3: 340,
-  4: 360,
-  5: 385,
-  6: 410,
-  7: 435,
-  8: 465,
-  9: 500,
-  10: 540,
+  1: GENERATOR_BUDGET_W,
+  2: GENERATOR_BUDGET_W,
+  3: GENERATOR_BUDGET_W,
+  4: GENERATOR_BUDGET_W,
+  5: GENERATOR_BUDGET_W,
+  6: GENERATOR_BUDGET_W,
+  7: GENERATOR_BUDGET_W,
+  8: GENERATOR_BUDGET_W,
+  9: GENERATOR_BUDGET_W,
+  10: GENERATOR_BUDGET_W,
 };
 
 export const HQ_HP_BY_TIER: Record<HqTier, number> = {
@@ -100,7 +100,7 @@ export const UNLOCKS_AT: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, string[]> = 
   7: ["Overclock Relay"],
   8: ["Superconductor Wire (5200 W)", "Repair Beacon", "Path mastery upgrades"],
   9: ["Fusion Reactor", "Hyper Railgun", "Prism Beam Laser", "Seeker Battery"],
-  10: ["Nuclear Core", "Core overcharge", "HQ output 540 W", "Reinforced HQ integrity"],
+  10: ["Nuclear Core", "Core overcharge", "HQ output 150 W", "Reinforced HQ integrity"],
 };
 
 export interface UnlockCard {
@@ -141,14 +141,14 @@ export const UNLOCK_CARDS: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, UnlockCard
     { key: "upgrade3", icon: "upgrade", name: "Path Mastery", blurb: "The chosen path can take its second evolution." },
   ],
   9: [
-    { key: "fusion", icon: "fusion", name: "Fusion Reactor", blurb: "High-output plant that needs six empty neighbor hexes." },
+    { key: "fusion", icon: "fusion", name: "Fusion Reactor", blurb: "Reliable 150 W plant that needs six empty neighbor hexes." },
     { key: "railgun", icon: "railgun", name: "Hyper Railgun", blurb: "Long-range lance that punches a firing line." },
     { key: "prism", icon: "prism", name: "Prism Laser", blurb: "Beam turret that forks into nearby targets." },
     { key: "missile", icon: "missile", name: "Seeker Battery", blurb: "Homing missiles for gunships and bosses." },
   ],
   10: [
-    { key: "nuclear", icon: "nuclear", name: "Nuclear Core", blurb: "Top-tier plant that needs six empty neighbor hexes." },
-    { key: "hq4", icon: "hq", name: "Core Overcharge", blurb: "HQ output climbs to 540 W with a tougher hull." },
+    { key: "nuclear", icon: "nuclear", name: "Nuclear Core", blurb: "Top-tier 150 W plant that needs six empty neighbor hexes." },
+    { key: "hq4", icon: "hq", name: "Core Overcharge", blurb: "HQ keeps a 150 W bus and gains a tougher hull." },
   ],
 };
 
