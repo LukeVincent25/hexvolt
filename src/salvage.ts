@@ -8,14 +8,14 @@ export const SALVAGE_ABSORB_T = 0.48;
 const credited = new WeakSet<SalvageDrop>();
 
 function dropPlan(kind: EnemyKind): { size: SalvageSize; amounts: number[] } {
-  if (kind === "boss") return { size: "shower", amounts: [22, 18, 16, 16, 14, 14, 12, 12, 10, 10] };
-  if (kind === "brute" || kind === "gunship") return { size: "core", amounts: [16] };
-  if (kind === "shield" || kind === "interceptor") return { size: "core", amounts: [12] };
-  if (kind === "splitter" || kind === "carrier") return { size: "core", amounts: [8] };
-  if (kind === "leech" || kind === "disruptor") return { size: "scrap", amounts: [5] };
-  if (kind === "flanker") return { size: "scrap", amounts: [4] };
-  if (kind === "shard" || kind === "drone") return { size: "scrap", amounts: [2] };
-  return { size: "scrap", amounts: [3] };
+  if (kind === "boss") return { size: "shower", amounts: [24, 20, 18, 16, 16, 14, 14, 12, 12, 10] };
+  if (kind === "brute" || kind === "gunship") return { size: "core", amounts: [18] };
+  if (kind === "shield" || kind === "interceptor") return { size: "core", amounts: [13] };
+  if (kind === "splitter" || kind === "carrier") return { size: "core", amounts: [9] };
+  if (kind === "leech" || kind === "disruptor") return { size: "scrap", amounts: [6] };
+  if (kind === "flanker") return { size: "scrap", amounts: [5] };
+  if (kind === "shard" || kind === "drone") return { size: "scrap", amounts: [3] };
+  return { size: "scrap", amounts: [4] };
 }
 
 function burst(state: GameState, x: number, y: number, color: string, n: number): void {
