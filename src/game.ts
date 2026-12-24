@@ -4,7 +4,11 @@ import {
   canWire,
   connectWire,
   disconnectWire,
+  GENERATOR_WIRE_FULL,
+  generatorHasFreeOut,
+  isPowerGenerator,
   reverseWire,
+  reverseWireError,
   hitWire,
   rerouteWire,
   salvageWire,
@@ -495,6 +499,8 @@ export function handleTapHex(
       const hit = wireHit ?? hitWire(state, pix.x, pix.y, WIRE_HIT_RADIUS);
       const pipe = pipeHit ?? hitPipe(state, pix.x, pix.y, PIPE_HIT_RADIUS);
       if (hit && (!pipe || (hit.dist ?? 0) <= (pipe.dist ?? 99))) {
+        const reverseWhy = reverseWireError(state, hit.wireId);
+        if (reverseWhy) return reverseWhy;
         if (!reverseWire(state, hit.wireId)) return "Missing wire";
         state.selectedWireId = hit.wireId;
         state.selectedPipeId = null;
@@ -513,6 +519,10 @@ export function handleTapHex(
       return "Tap a building";
     }
     if (!state.wireFromId) {
+      const source = state.structures.get(tile.structureId);
+      if (isPowerGenerator(source) && !generatorHasFreeOut(state, tile.structureId)) {
+        return GENERATOR_WIRE_FULL;
+      }
       state.wireFromId = tile.structureId;
       state.selectedWireId = null;
       state.selectedPipeId = null;

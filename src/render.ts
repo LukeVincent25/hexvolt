@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { canPlace, effectiveRange, fusionClearanceBlocked, getDef, inFusionClearance, needsClearance, solarMegaRole } from "./buildings";
 import { canPipe, isPipeEndpoint } from "./economy";
 import { isClaimable } from "./game";
-import { canWire } from "./power";
+import { canWire, generatorHasFreeOut, isPowerGenerator } from "./power";
 import { HEX_DIRS, hexCorners, hexEdgeIndex, hexKey, hexNeighbors, hexToPixel, linkEdgeRoute, PIPE_EDGE_LATERAL, pixelToHex } from "./hex";
 import { isBeltKind } from "./conveyors";
 import {
@@ -1693,8 +1693,13 @@ function syncOverlay(state: GameState): void {
       } else {
         ok = true;
       }
+      const genFull = state.mode === "wire" && isPowerGenerator(s) && !generatorHasFreeOut(state, s.id);
       if (fromId && !ok) {
-        cachedOutline(`linkbad:${tile.q},${tile.r}`, tile, 0x334155, 0.22, 1.6, HEX_SIZE * 0.86);
+        cachedOutline(`linkbad:${tile.q},${tile.r}`, tile, genFull ? 0xf97316 : 0x334155, genFull ? 0.7 : 0.22, 1.6, HEX_SIZE * 0.86);
+        continue;
+      }
+      if (!fromId && genFull) {
+        cachedOutline(`linkfull:${tile.q},${tile.r}`, tile, 0xf97316, 0.88, 2.4, HEX_SIZE * 0.9);
         continue;
       }
       const color = s.id === fromId ? 0xfde68a : s.kind === "extractor" ? 0xffb04a : 0x00f0ff;

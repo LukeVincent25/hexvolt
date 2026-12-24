@@ -22,6 +22,7 @@ import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPo
 import type { UiHandlers } from "./contracts";
 import { claimCost, extractorLinked } from "./economy";
 import { buildLocked, isClaimable } from "./game";
+import { GENERATOR_WIRE_FULL, generatorHasFreeOut, isPowerGenerator, outgoingWireCount } from "./power";
 import { latestSave, listSaves, saveLabel, SAVE_SLOTS, type SaveSlot } from "./save";
 import { formatWatts, hexKey, hexToPixel, pixelToHex } from "./hex";
 import { BUILD_ICONS } from "./icons";
@@ -119,7 +120,7 @@ const MODES: { mode: Mode; label: string; aria: string }[] = [
 
 const ONBOARD = [
   { title: "Claim the frontier", body: "Tap a glowing frontier hex, then press Expand to claim it." },
-  { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Tap a wire to flip its flow." },
+  { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Each generator sends only 1 wire — branch with a Relay Pylon. Tap a wire to flip its flow." },
   { title: "Hold the HQ", body: "Waves launch when the countdown ends. You can keep building, wiring, and collecting iron during the fight." },
 ];
 
@@ -1125,6 +1126,15 @@ function fillInspect(state: GameState): void {
   } else if (needsPipe) {
     setText(refs.inspectLine, "Lay conveyors to HQ");
     refs.inspectLine.hidden = false;
+  } else if (structure && isPowerGenerator(structure)) {
+    const out = outgoingWireCount(state, structure.id);
+    setText(
+      refs.inspectLine,
+      generatorHasFreeOut(state, structure.id)
+        ? `Wire out ${out}/1 · branch extra loads with a Relay Pylon`
+        : GENERATOR_WIRE_FULL,
+    );
+    refs.inspectLine.hidden = false;
   } else if (structure && getDef(structure.kind).isTurret) {
     const cap = turretCapStatus(state, structure);
     setText(refs.inspectLine, cap.backed ? "Overcharge · Capacitor backed" : "Overcharge needs a Capacitor on this grid");
@@ -1725,7 +1735,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const linkDone = btn("hv-link-x", "Done");
   linkDone.append(icon("close"));
   const linkText = el("span", "hv-link-text", "1 · Tap source");
-  const linkHint = el("span", "hv-link-hint", "Tap wire to flip");
+  const linkHint = el("span", "hv-link-hint", "1 wire per generator · branch with a Pylon");
   const linkCancel = btn("hv-link-cancel", "Cancel");
   linkCancel.append(document.createTextNode("Cancel"));
   linkCancel.hidden = true;
@@ -2131,8 +2141,11 @@ export function sync(state: GameState, cam: Camera): void {
   const linkDelete = refs.linkPrompt.querySelector(".hv-link-del") as HTMLButtonElement | null;
   const linkingFrom = Boolean(state.wireFromId || state.pipeFromId);
   if (linkText) {
+    const from = state.wireFromId ? state.structures.get(state.wireFromId) : undefined;
     const prompt = linkingFrom
-      ? "2 · Tap destination"
+      ? isPowerGenerator(from)
+        ? "2 · Tap destination · generator 1 wire"
+        : "2 · Tap destination"
       : state.selectedWireId
         ? "Flow reversed · tap Delete"
         : state.selectedPipeId
@@ -2140,7 +2153,17 @@ export function sync(state: GameState, cam: Camera): void {
           : "1 · Tap source";
     if (linkText.textContent !== prompt) linkText.textContent = prompt;
   }
-  if (linkHint) linkHint.hidden = linkingFrom || Boolean(state.selectedWireId || state.selectedPipeId);
+  if (linkHint) {
+    const from = state.wireFromId ? state.structures.get(state.wireFromId) : undefined;
+    const hint =
+      state.mode === "wire" && isPowerGenerator(from) && state.wireFromId && !generatorHasFreeOut(state, state.wireFromId)
+        ? GENERATOR_WIRE_FULL
+        : state.mode === "wire"
+          ? "1 wire per generator · branch with a Pylon"
+          : "Tap wire to flip";
+    if (linkHint.textContent !== hint) linkHint.textContent = hint;
+    linkHint.hidden = Boolean(state.selectedWireId || state.selectedPipeId);
+  }
   if (linkCancel) linkCancel.hidden = !linkingFrom;
   if (linkDelete) linkDelete.hidden = !state.selectedWireId && !state.selectedPipeId;
   setClass(refs.linkPrompt, "is-step2", linkingFrom);

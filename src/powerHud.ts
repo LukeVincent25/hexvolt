@@ -82,8 +82,8 @@ export function generatorUtilization(
   const pct = overload ? Math.max(raw, (demand / Math.max(1, supply)) * 100) : Math.max(0, Math.min(100, raw));
   const d = getDef(s.kind);
   let affinity = `${Math.round(maxW)} W output`;
-  if (s.kind === "hq") affinity = `HQ core · ${Math.round(maxW)} W`;
-  else if (d.isGenerator) affinity = `${Math.round(maxW)} W · ${d.genW} W base`;
+  if (s.kind === "hq") affinity = `HQ core · ${Math.round(maxW)} W · 1 turret`;
+  else if (d.isGenerator) affinity = `${Math.round(maxW)} W · ${d.genW} W rated · 1 turret`;
   else if (d.affinity) affinity = `${d.blurb}`;
   return { pct, drawnW, maxW, overload, affinity };
 }

@@ -384,7 +384,11 @@ export function tierAccentCss(tier: number, branch: TurretBranch | null): string
 
 export const MAP_RADIUS = 9;
 export const HEX_SIZE = 28;
-export const HQ_GEN_W = 300;
+/** One generator feeds one firing turret, with a little slack for a pylon hop. */
+export const GENERATOR_BUDGET_W = 150;
+export const TURRET_PEAK_W = 120;
+export const GENERATOR_OUT_WIRES = 1;
+export const HQ_GEN_W = GENERATOR_BUDGET_W;
 export const START_IRON = 168;
 export const START_CRYSTAL = 24;
 export const START_RARE = 0;
