@@ -138,6 +138,8 @@ export interface Structure {
   beltIn: BeltDir | null;
   beltIn2: BeltDir | null;
   beltOut: BeltDir | null;
+  /** True when a powered Capacitor shares this structure's live grid. */
+  capacitorBacked: boolean;
 }
 
 export interface WireDef {
@@ -286,6 +288,8 @@ export interface GridSnapshot {
   overload: boolean;
   networks: number;
   lineLossW: number;
+  liveCapacitors: number;
+  turretsMissingCap: number;
 }
 
 export interface WavePlan {
@@ -385,12 +389,12 @@ export const GENERATOR_BUDGET_W = 150;
 export const TURRET_PEAK_W = 120;
 export const GENERATOR_OUT_WIRES = 1;
 export const HQ_GEN_W = GENERATOR_BUDGET_W;
-export const START_IRON = 140;
-export const START_CRYSTAL = 22;
+export const START_IRON = 168;
+export const START_CRYSTAL = 24;
 export const START_RARE = 0;
 export const HQ_HP = 140;
-export const PREP_SECONDS = 75;
-export const WAVE_GAP_SECONDS = 50;
+export const PREP_SECONDS = 80;
+export const WAVE_GAP_SECONDS = 54;
 export const MAX_WAVES = 28;
 export const WIRE_RANGE = 3.05;
 export const PIPE_RANGE = 3.05;

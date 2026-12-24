@@ -84,46 +84,46 @@ const TURRET_KINDS = new Set<StructureKind>([
 
 const WAVE_COMPS: { kind: EnemyKind; count: number }[][] = [
   [
-    { kind: "swarmer", count: 8 },
-    { kind: "drone", count: 4 },
-  ],
-  [
-    { kind: "swarmer", count: 10 },
-    { kind: "drone", count: 8 },
-    { kind: "flanker", count: 2 },
+    { kind: "swarmer", count: 7 },
+    { kind: "drone", count: 3 },
   ],
   [
     { kind: "swarmer", count: 8 },
     { kind: "drone", count: 6 },
-    { kind: "brute", count: 2 },
-    { kind: "interceptor", count: 2 },
+    { kind: "flanker", count: 2 },
   ],
   [
-    { kind: "drone", count: 10 },
+    { kind: "swarmer", count: 7 },
+    { kind: "drone", count: 6 },
+    { kind: "brute", count: 2 },
+    { kind: "interceptor", count: 1 },
+  ],
+  [
+    { kind: "drone", count: 8 },
     { kind: "shield", count: 2 },
     { kind: "flanker", count: 3 },
     { kind: "disruptor", count: 2 },
   ],
   [
-    { kind: "swarmer", count: 8 },
-    { kind: "drone", count: 8 },
+    { kind: "swarmer", count: 6 },
+    { kind: "drone", count: 6 },
     { kind: "gunship", count: 1 },
     { kind: "boss", count: 1 },
   ],
   [
-    { kind: "drone", count: 12 },
+    { kind: "drone", count: 10 },
     { kind: "leech", count: 2 },
     { kind: "disruptor", count: 3 },
     { kind: "flanker", count: 3 },
   ],
   [
-    { kind: "swarmer", count: 8 },
+    { kind: "swarmer", count: 6 },
     { kind: "carrier", count: 2 },
     { kind: "interceptor", count: 3 },
     { kind: "shield", count: 2 },
   ],
   [
-    { kind: "drone", count: 14 },
+    { kind: "drone", count: 12 },
     { kind: "gunship", count: 2 },
     { kind: "leech", count: 3 },
     { kind: "flanker", count: 4 },
@@ -135,44 +135,141 @@ const WAVE_COMPS: { kind: EnemyKind; count: number }[][] = [
     { kind: "disruptor", count: 3 },
   ],
   [
-    { kind: "drone", count: 12 },
+    { kind: "drone", count: 10 },
     { kind: "gunship", count: 2 },
     { kind: "shield", count: 3 },
     { kind: "leech", count: 3 },
     { kind: "boss", count: 1 },
   ],
   [
-    { kind: "drone", count: 16 },
-    { kind: "flanker", count: 6 },
+    { kind: "drone", count: 14 },
+    { kind: "flanker", count: 5 },
     { kind: "carrier", count: 3 },
     { kind: "disruptor", count: 3 },
   ],
   [
     { kind: "gunship", count: 3 },
-    { kind: "interceptor", count: 5 },
+    { kind: "interceptor", count: 4 },
     { kind: "carrier", count: 3 },
     { kind: "leech", count: 4 },
   ],
   [
-    { kind: "drone", count: 18 },
-    { kind: "flanker", count: 6 },
+    { kind: "drone", count: 16 },
+    { kind: "flanker", count: 5 },
     { kind: "gunship", count: 3 },
     { kind: "interceptor", count: 4 },
   ],
   [
-    { kind: "drone", count: 16 },
+    { kind: "drone", count: 14 },
     { kind: "disruptor", count: 5 },
     { kind: "carrier", count: 4 },
     { kind: "flanker", count: 5 },
+    { kind: "gunship", count: 2 },
+  ],
+  [
+    { kind: "drone", count: 14 },
+    { kind: "gunship", count: 3 },
+    { kind: "interceptor", count: 4 },
+    { kind: "disruptor", count: 4 },
+    { kind: "carrier", count: 3 },
+    { kind: "flanker", count: 4 },
+    { kind: "boss", count: 1 },
+  ],
+  [
+    { kind: "drone", count: 16 },
+    { kind: "flanker", count: 6 },
+    { kind: "gunship", count: 3 },
+    { kind: "leech", count: 4 },
+    { kind: "disruptor", count: 3 },
+  ],
+  [
+    { kind: "carrier", count: 4 },
+    { kind: "splitter", count: 3 },
+    { kind: "interceptor", count: 5 },
+    { kind: "disruptor", count: 4 },
     { kind: "gunship", count: 3 },
   ],
   [
     { kind: "drone", count: 18 },
+    { kind: "flanker", count: 6 },
+    { kind: "gunship", count: 4 },
+    { kind: "leech", count: 4 },
+  ],
+  [
+    { kind: "disruptor", count: 5 },
+    { kind: "carrier", count: 4 },
+    { kind: "interceptor", count: 5 },
+    { kind: "gunship", count: 3 },
+    { kind: "splitter", count: 2 },
+  ],
+  [
+    { kind: "drone", count: 12 },
+    { kind: "gunship", count: 4 },
+    { kind: "shield", count: 4 },
+    { kind: "leech", count: 4 },
+    { kind: "disruptor", count: 4 },
+    { kind: "boss", count: 1 },
+  ],
+  [
+    { kind: "drone", count: 18 },
+    { kind: "flanker", count: 7 },
+    { kind: "gunship", count: 4 },
+    { kind: "interceptor", count: 5 },
+    { kind: "carrier", count: 4 },
+  ],
+  [
+    { kind: "disruptor", count: 6 },
+    { kind: "leech", count: 5 },
+    { kind: "gunship", count: 4 },
+    { kind: "interceptor", count: 5 },
+    { kind: "carrier", count: 4 },
+  ],
+  [
+    { kind: "drone", count: 20 },
+    { kind: "flanker", count: 6 },
+    { kind: "gunship", count: 4 },
+    { kind: "disruptor", count: 5 },
+    { kind: "splitter", count: 3 },
+  ],
+  [
+    { kind: "gunship", count: 5 },
+    { kind: "interceptor", count: 6 },
+    { kind: "carrier", count: 5 },
+    { kind: "leech", count: 5 },
+    { kind: "disruptor", count: 4 },
+  ],
+  [
+    { kind: "drone", count: 14 },
     { kind: "gunship", count: 4 },
     { kind: "interceptor", count: 5 },
     { kind: "disruptor", count: 4 },
     { kind: "carrier", count: 4 },
     { kind: "flanker", count: 5 },
+    { kind: "boss", count: 1 },
+  ],
+  [
+    { kind: "drone", count: 18 },
+    { kind: "flanker", count: 7 },
+    { kind: "gunship", count: 5 },
+    { kind: "leech", count: 5 },
+    { kind: "disruptor", count: 5 },
+  ],
+  [
+    { kind: "gunship", count: 6 },
+    { kind: "interceptor", count: 6 },
+    { kind: "carrier", count: 5 },
+    { kind: "splitter", count: 4 },
+    { kind: "disruptor", count: 5 },
+    { kind: "flanker", count: 6 },
+  ],
+  [
+    { kind: "drone", count: 16 },
+    { kind: "gunship", count: 5 },
+    { kind: "interceptor", count: 6 },
+    { kind: "disruptor", count: 5 },
+    { kind: "carrier", count: 5 },
+    { kind: "flanker", count: 6 },
+    { kind: "leech", count: 4 },
     { kind: "boss", count: 1 },
   ],
 ];
@@ -187,36 +284,55 @@ interface PathOpts {
   ignoreClaimed: boolean;
 }
 
+function lateHpMul(wave: number): number {
+  if (wave <= 8) return 1;
+  if (wave <= 15) return 1 + (wave - 8) * 0.045;
+  return 1.315 + (wave - 15) * 0.05;
+}
+
+function paceSpeed(wave: number, speed: number): number {
+  if (wave <= 2) return Math.round(speed * 0.9);
+  if (wave <= 4) return Math.round(speed * 0.95);
+  if (wave >= 21) return Math.round(speed * 1.06);
+  if (wave >= 16) return Math.round(speed * 1.03);
+  return speed;
+}
+
 function statsFor(kind: EnemyKind, wave: number): EnemyStats {
+  const mul = lateHpMul(wave);
+  const hp = (base: number) => Math.round(base * mul);
+  const spd = (base: number) => paceSpeed(wave, base);
   switch (kind) {
     case "swarmer":
-      return { hp: 22 + wave * 3, speed: 52, shield: 0 };
+      return { hp: hp(22 + wave * 3), speed: spd(52), shield: 0 };
     case "brute":
-      return { hp: 90 + wave * 10, speed: 26, shield: 0 };
+      return { hp: hp(90 + wave * 10), speed: spd(26), shield: 0 };
     case "shield":
-      return { hp: 40 + wave * 5, speed: 32, shield: 35 + wave * 4 };
+      return { hp: hp(40 + wave * 5), speed: spd(32), shield: hp(35 + wave * 4) };
     case "flanker":
-      return { hp: 28 + wave * 4, speed: 64, shield: 0 };
+      return { hp: hp(28 + wave * 4), speed: spd(64), shield: 0 };
     case "leech":
-      return { hp: 36 + wave * 5, speed: 38, shield: 0 };
+      return { hp: hp(36 + wave * 5), speed: spd(38), shield: 0 };
     case "splitter":
-      return { hp: 78 + wave * 8, speed: 28, shield: 0 };
+      return { hp: hp(78 + wave * 8), speed: spd(28), shield: 0 };
     case "shard":
-      return { hp: 16 + wave * 2, speed: 58, shield: 0 };
+      return { hp: hp(16 + wave * 2), speed: spd(58), shield: 0 };
     case "boss":
-      if (wave >= 15) return { hp: 1480 + wave * 28, speed: 13, shield: 180 };
-      if (wave >= 10) return { hp: 920 + wave * 20, speed: 15, shield: 120 };
-      return { hp: 420 + wave * 16, speed: 17, shield: 70 };
+      if (wave >= 25) return { hp: hp(1980 + wave * 34), speed: spd(12), shield: hp(230) };
+      if (wave >= 20) return { hp: hp(1680 + wave * 30), speed: spd(13), shield: hp(200) };
+      if (wave >= 15) return { hp: hp(1480 + wave * 28), speed: spd(13), shield: hp(180) };
+      if (wave >= 10) return { hp: hp(920 + wave * 20), speed: spd(15), shield: hp(120) };
+      return { hp: hp(420 + wave * 16), speed: spd(17), shield: hp(70) };
     case "drone":
-      return { hp: 14 + wave * 2, speed: 72, shield: 0 };
+      return { hp: hp(14 + wave * 2), speed: spd(72), shield: 0 };
     case "gunship":
-      return { hp: 140 + wave * 14, speed: 22, shield: 0 };
+      return { hp: hp(140 + wave * 14), speed: spd(22), shield: 0 };
     case "interceptor":
-      return { hp: 36 + wave * 4, speed: 48, shield: 42 + wave * 5 };
+      return { hp: hp(36 + wave * 4), speed: spd(48), shield: hp(42 + wave * 5) };
     case "carrier":
-      return { hp: 88 + wave * 9, speed: 26, shield: 0 };
+      return { hp: hp(88 + wave * 9), speed: spd(26), shield: 0 };
     case "disruptor":
-      return { hp: 42 + wave * 5, speed: 36, shield: 0 };
+      return { hp: hp(42 + wave * 5), speed: spd(36), shield: 0 };
   }
 }
 
@@ -531,7 +647,7 @@ export function findPath(state: GameState, from: Hex, kind: EnemyKind): Hex[] {
 
 function compositionFor(waveIndex: number): { kind: EnemyKind; count: number }[] {
   const idx = clampWave(waveIndex) - 1;
-  return WAVE_COMPS[idx] ?? WAVE_COMPS[0]!;
+  return WAVE_COMPS[idx] ?? WAVE_COMPS[WAVE_COMPS.length - 1]!;
 }
 
 export function waveIntel(state: GameState): { kind: EnemyKind; count: number }[] {
@@ -655,9 +771,10 @@ export function startWave(state: GameState): void {
 
   state.spawnQueue = [];
   let delay = 0.18 + rng() * 0.16;
+  const spawnGap = wave <= 3 ? 0.36 + rng() * 0.28 : wave >= 16 ? 0.24 + rng() * 0.22 : 0.28 + rng() * 0.27;
   for (const item of bag) {
     state.spawnQueue.push({ kind: item.kind, portal: item.portal, delay });
-    delay += 0.28 + rng() * 0.27;
+    delay += spawnGap;
   }
   for (const item of bosses) {
     delay += 0.55 + rng() * 0.35;

@@ -1,6 +1,7 @@
 import { drawWatts, genWatts, getDef } from "./buildings";
 import { hexKey } from "./hex";
 import { peakWatts, storeCapacity } from "./upgrades";
+import { hasCapacitorBacking } from "./power";
 import { CAPACITOR_JOULES, type GameState, type Structure, type StructureKind, type Tile } from "./types";
 
 export const SPECIAL_NAMES: Partial<Record<StructureKind, string>> = {
@@ -33,6 +34,37 @@ export function receivedPowerW(s: Structure): number {
 export function showsPowerBar(s: Structure): boolean {
   const d = getDef(s.kind);
   return d.isLoad || s.kind === "capacitor" || d.isTurret;
+}
+
+export function superchargeHudLabel(state: GameState): string {
+  const missing = state.grid.turretsMissingCap ?? 0;
+  const liveCaps = state.grid.liveCapacitors ?? 0;
+  let turrets = 0;
+  for (const s of state.structures.values()) {
+    if (getDef(s.kind).isTurret) turrets += 1;
+  }
+  if (turrets === 0) return liveCaps > 0 ? "Cap live" : "";
+  if (missing > 0) return missing === turrets ? "Need Cap" : `${missing} need Cap`;
+  return "OC Cap";
+}
+
+export function turretCapStatus(state: GameState, s: Structure): { backed: boolean; label: string; detail: string } {
+  const backed = hasCapacitorBacking(state, s);
+  if (!getDef(s.kind).isTurret) {
+    return { backed, label: "", detail: "" };
+  }
+  if (backed) {
+    return {
+      backed: true,
+      label: "Cap backed",
+      detail: "A powered Capacitor on this grid is backing Overcharge.",
+    };
+  }
+  return {
+    backed: false,
+    label: "Need Cap",
+    detail: "Overcharge needs a powered Capacitor wired onto this turret's grid. Without one the gun still fires normally.",
+  };
 }
 
 export function generatorUtilization(

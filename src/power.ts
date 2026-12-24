@@ -426,6 +426,7 @@ function applyPower(state: GameState, net: NetworkSolve): void {
     if (s.specialCharge == null) s.specialCharge = 0;
     if (s.specialReadyT == null) s.specialReadyT = 0;
     if (s.overdriveT == null) s.overdriveT = 0;
+    if (s.capacitorBacked == null) s.capacitorBacked = false;
     if (isGeneratorNode(s)) {
       s.powered = true;
       s.powerRatio = 1;
@@ -438,6 +439,16 @@ function applyPower(state: GameState, net: NetworkSolve): void {
     }
     s.powered = true;
     s.powerRatio = (s.empT ?? 0) > 0 ? net.powerRatio * 0.48 : net.powerRatio;
+  }
+
+  const liveCap = net.ids.some((id) => {
+    const node = state.structures.get(id);
+    return Boolean(node && node.kind === "capacitor" && node.powered);
+  });
+  for (const id of net.ids) {
+    const s = state.structures.get(id);
+    if (!s) continue;
+    s.capacitorBacked = liveCap;
   }
 }
 
@@ -978,6 +989,50 @@ export function isNodePoweredSource(state: GameState, id: string): boolean {
   return s.powered;
 }
 
+/** Turrets arm Overcharge specials; those specials need a live Capacitor on the same grid. */
+export function usesSupercharge(kind: StructureKind): boolean {
+  return Boolean(structureDef(kind)?.isTurret);
+}
+
+function connectedIds(state: GameState, startId: string): string[] {
+  if (!state.structures.has(startId)) return [];
+  const adj = buildAdjacency(state);
+  const seen = new Set<string>([startId]);
+  const queue = [startId];
+  let qi = 0;
+  while (qi < queue.length) {
+    const id = queue[qi]!;
+    qi += 1;
+    const neighbors = adj.get(id);
+    if (!neighbors) continue;
+    for (const n of neighbors) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      queue.push(n);
+    }
+  }
+  return queue;
+}
+
+/** A powered Capacitor on the same wired network can back Overcharge. */
+export function networkHasLiveCapacitor(state: GameState, structureId: string): boolean {
+  for (const id of connectedIds(state, structureId)) {
+    const node = state.structures.get(id);
+    if (node?.kind === "capacitor" && node.powered) return true;
+  }
+  return false;
+}
+
+export function hasCapacitorBacking(state: GameState, s: Structure): boolean {
+  return networkHasLiveCapacitor(state, s.id);
+}
+
+export function canArmSupercharge(state: GameState, s: Structure): boolean {
+  if (!usesSupercharge(s.kind)) return false;
+  if (!s.powered || s.powerRatio < 0.98 || (s.powerFill ?? 0) < 0.98) return false;
+  return hasCapacitorBacking(state, s);
+}
+
 export function solveGrid(state: GameState, dt: number): void {
   const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   if (!Array.isArray(state.wires)) state.wires = [];
@@ -998,6 +1053,8 @@ export function solveGrid(state: GameState, dt: number): void {
   let lineLossW = 0;
   let brownout = false;
   let overload = false;
+  let liveCapacitors = 0;
+  let turretsMissingCap = 0;
 
   for (const ids of components) {
     const net = solveNetwork(state, ids, adj, step);
@@ -1007,6 +1064,12 @@ export function solveGrid(state: GameState, dt: number): void {
     lineLossW += net.lineLossW;
     if (net.brownout) brownout = true;
     if (net.overload) overload = true;
+  }
+
+  for (const s of state.structures.values()) {
+    if (s.capacitorBacked == null) s.capacitorBacked = false;
+    if (s.kind === "capacitor" && s.powered) liveCapacitors += 1;
+    if (usesSupercharge(s.kind) && !s.capacitorBacked) turretsMissingCap += 1;
   }
 
   refreshPulses(state, step, nets);
@@ -1019,5 +1082,7 @@ export function solveGrid(state: GameState, dt: number): void {
     overload,
     networks: nets.length,
     lineLossW,
+    liveCapacitors,
+    turretsMissingCap,
   };
 }

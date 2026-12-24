@@ -12,6 +12,7 @@ import { hqDiveAmountLive } from "./enemies";
 import { muzzleWorld } from "./muzzle";
 import { spawnEnemySalvage } from "./salvage";
 import { dist, hexKey, hexToPixel, pixelToHex, uid } from "./hex";
+import { canArmSupercharge, hasCapacitorBacking } from "./power";
 import { SPECIAL_NAMES } from "./powerHud";
 import { effectScale } from "./upgrades";
 import {
@@ -252,6 +253,7 @@ function ensureStructureFx(s: Structure): void {
   if (s.overdriveT == null) s.overdriveT = 0;
   if (s.netSupplyW == null) s.netSupplyW = 0;
   if (s.netDemandW == null) s.netDemandW = 0;
+  if (s.capacitorBacked == null) s.capacitorBacked = false;
 }
 
 function updateTurrets(state: GameState, dt: number): void {
@@ -325,8 +327,9 @@ function tickSpecialCharge(
   target: Enemy | null,
 ): void {
   if (state.phase === "victory" || state.phase === "defeat") return;
-  if (!fullyJuiced(s)) {
+  if (!fullyJuiced(s) || !canArmSupercharge(state, s)) {
     s.specialCharge = Math.max(0, (s.specialCharge ?? 0) - dt * 0.12);
+    s.specialReadyT = 0;
     return;
   }
   s.specialCharge = Math.min(1, (s.specialCharge ?? 0) + dt / SPECIAL_CHARGE_SEC);
@@ -347,8 +350,9 @@ export function tryFireSpecial(state: GameState, id: string): string | null {
   const s = state.structures.get(id);
   if (!s || !TURRET_KINDS.has(s.kind)) return "No turret selected";
   if (state.phase !== "combat") return "Specials fire during waves";
-  if ((s.specialCharge ?? 0) < 0.995) return "Special still charging";
   ensureStructureFx(s);
+  if (!hasCapacitorBacking(state, s)) return "Needs a Capacitor on this grid";
+  if ((s.specialCharge ?? 0) < 0.995) return "Special still charging";
   if (!s.powered || s.powerRatio <= POWER_GATE) return "Turret unpowered";
   const origin = hexToPixel(s.q, s.r);
   const rangePx = turretRange(s, state);
@@ -878,6 +882,7 @@ function fireTesla(
       if (other.id === s.id || !getDef(other.kind).isTurret) continue;
       const op = hexToPixel(other.q, other.r);
       if (dist(ox, oy, op.x, op.y) > HEX_PX * 2.4) continue;
+      if (!hasCapacitorBacking(state, other)) continue;
       other.specialCharge = Math.min(1, (other.specialCharge ?? 0) + 0.08 * fx);
     }
   }

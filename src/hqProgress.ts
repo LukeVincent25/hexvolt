@@ -12,22 +12,22 @@ export const HQ_MAX_TIER: HqTier = 10;
 
 /** Charge required to leave the listed tier. Leveling is meant to span a long run. */
 export const HQ_TIER_THRESHOLDS: Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, number> = {
-  1: 18000,
-  2: 32000,
-  3: 50000,
-  4: 72000,
-  5: 98000,
-  6: 130000,
-  7: 170000,
-  8: 220000,
-  9: 280000,
+  1: 14500,
+  2: 27000,
+  3: 44000,
+  4: 68000,
+  5: 96000,
+  6: 132000,
+  7: 176000,
+  8: 230000,
+  9: 296000,
 };
 
 /** Boss core bounties stay well below the next tier threshold. */
 export const HQ_BOSS_BOUNTY_KJ: Record<"titan" | "leviathan" | "dreadnought", number> = {
-  titan: 420,
-  leviathan: 780,
-  dreadnought: 1400,
+  titan: 480,
+  leviathan: 860,
+  dreadnought: 1500,
 };
 
 export const HQ_GEN_BY_TIER: Record<HqTier, number> = {

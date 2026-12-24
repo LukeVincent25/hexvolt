@@ -365,6 +365,7 @@ export function placeStructure(state: GameState, kind: StructureKind, hex: Hex):
     beltIn: null,
     beltIn2: null,
     beltOut: null,
+    capacitorBacked: false,
   };
   state.structures.set(id, structure);
   tile.structureId = id;
