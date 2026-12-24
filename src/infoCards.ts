@@ -110,7 +110,7 @@ const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
   tidal: "Must sit on a river hex. Output follows current, rapids, and channel pinch.",
   nuclear:
     "Top-tier plant. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
-  pylon: "Extends wire range. Draws 5 W to stay live.",
+  pylon: "Routes power across the grid and extends wire range. Draws 5 W to stay live.",
   conveyor: "Tap claimed hexes to lay belts. Tap a belt, then tap a glowing side for input and another for output.",
   merger: "Later belt junction. Tap the tile, then tap glowing sides for two inputs and one output.",
   capacitor: "Stores surplus joules to ride out a brownout.",
@@ -294,7 +294,7 @@ export function categoryOfKind(kind: StructureKind): InfoCategory {
 
 export function enemyInfoCard(kind: EnemyKind, wave: number, bossId?: "titan" | "leviathan" | "dreadnought" | null): InfoCardModel {
   const intel = ENEMY_INTEL[kind];
-  const name = enemyDisplayName(kind, bossId ?? (kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null));
+  const name = enemyDisplayName(kind, bossId ?? (kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null));
   return {
     icon: "inspect",
     name,

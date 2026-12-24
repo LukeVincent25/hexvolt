@@ -120,8 +120,9 @@ export const ENEMY_INTEL: Record<EnemyKind, EnemyIntel> = {
 };
 
 export function bossIdForWave(wave: number): BossId {
-  if (wave >= 15) return "dreadnought";
-  return wave >= 10 ? "leviathan" : "titan";
+  if (wave >= 20) return "dreadnought";
+  if (wave >= 10) return "leviathan";
+  return "titan";
 }
 
 export function bossName(id: BossId | null | undefined): string {
