@@ -349,7 +349,9 @@ export function tryFireSpecial(state: GameState, id: string): string | null {
   if (state.phase !== "combat") return "Specials fire during waves";
   if ((s.specialCharge ?? 0) < 0.995) return "Special still charging";
   ensureStructureFx(s);
-  if (!s.powered || s.powerRatio <= POWER_GATE) return "Turret unpowered";
+  if (!s.powered || s.powerRatio <= POWER_GATE) {
+    return s.kind === "railgun" || s.kind === "prism" || s.kind === "missile" ? "Needs Transformer" : "Turret unpowered";
+  }
   const origin = hexToPixel(s.q, s.r);
   const rangePx = turretRange(s, state);
   const target = findTarget(state, origin.x, origin.y, rangePx);

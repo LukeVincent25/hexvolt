@@ -498,6 +498,7 @@ function frame(now: number): void {
   if (prevPhase !== "defeat" && state.phase === "defeat") audio.play("defeat");
   const load = state.grid.supplyW > 0 ? state.grid.demandW / state.grid.supplyW : 0;
   audio.setHum(Math.min(1.4, load), state.grid.brownout);
+  audio.setMusic(runActive && !startMenuOpen() && state.phase !== "defeat");
   const hpRatio = state.hqHp / Math.max(1, state.hqMaxHp);
   const dangerLive = state.phase !== "defeat" && state.phase !== "victory" && hpRatio <= 0.2 && hpRatio > 0;
   audio.setHqDanger(hpRatio, dangerLive);

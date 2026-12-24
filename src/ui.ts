@@ -10,6 +10,7 @@ import {
   wireUnlocked,
 } from "./hqProgress";
 import { beltConfigHint, isBeltKind } from "./conveyors";
+import { hvPowerHint } from "./voltage";
 import { storeCapacity, wattDelta } from "./upgrades";
 import { buildInfoCard, enemyInfoCard, pipeInfoCard, placedInfoCard, terrainInfoCard, wireInfoCard, type InfoCardModel } from "./infoCards";
 import { CURRENCY_SVG, costBits, currencyIcon, payNode } from "./currency";
@@ -48,7 +49,7 @@ type LinkTool = "wire1" | "wire2" | "wire3" | "pipe";
 
 const BUILD_CATEGORIES: { id: BuildCategory; label: string; short: string; icon: string; kinds: StructureKind[] }[] = [
   { id: "generators", label: "Generators", short: "Gen", icon: "catGenerators", kinds: ["waterMill", "windTurbine", "solarArray", "geothermal", "tidal", "fusion", "nuclear"] },
-  { id: "utility", label: "Utility", short: "Util", icon: "catUtility", kinds: ["pylon", "capacitor", "relay", "radar", "refinery", "beacon"] },
+  { id: "utility", label: "Utility", short: "Util", icon: "catUtility", kinds: ["pylon", "capacitor", "transformer", "relay", "radar", "refinery", "beacon"] },
   { id: "extractor", label: "Extractor", short: "Mine", icon: "catExtractor", kinds: ["extractor"] },
   { id: "conveyors", label: "Conveyors", short: "Belt", icon: "catConveyors", kinds: ["conveyor", "merger"] },
   { id: "turrets", label: "Turrets", short: "Guns", icon: "catTurrets", kinds: ["pulse", "tesla", "mortar", "cryo", "emp", "flak", "railgun", "prism", "missile"] },
@@ -90,6 +91,7 @@ const CHIP_NAME: Record<StructureKind, string> = {
   missile: "Seeker",
   conveyor: "Belt",
   merger: "Merge",
+  transformer: "Xfmr",
 };
 
 const ICONS: Record<string, string> = {
@@ -237,6 +239,9 @@ interface UiRefs {
   hqFill: HTMLElement;
   hqHp: HTMLElement;
   hqWarn: HTMLElement;
+  hqEnergy: HTMLElement;
+  hqEnergyFill: HTMLElement;
+  hqEnergyLabel: HTMLElement;
   hqVignette: HTMLElement;
 }
 
@@ -901,6 +906,21 @@ function syncHqBar(state: GameState): void {
     hqTrailPct = pct;
   }
   lastHqHp = hp;
+
+  const need = nextHqThreshold(state.hqTier);
+  const maxed = need === null;
+  const fill = Math.max(0, Math.min(1, chargeFill(state)));
+  const energyPct = Math.round(fill * 100);
+  refs.hqEnergyFill.style.width = `${energyPct}%`;
+  refs.hqEnergy.setAttribute("aria-valuenow", String(energyPct));
+  refs.hqEnergy.setAttribute(
+    "aria-valuetext",
+    maxed ? "Maximum base tier" : `${formatKJ(state.hqChargeKJ)} of ${formatKJ(need)} kilojoules`,
+  );
+  setClass(refs.hqEnergy, "is-max", maxed);
+  setClass(refs.hqEnergy, "is-hot", !maxed && fill >= 0.7);
+  setClass(refs.hqEnergy, "is-ready", !maxed && fill >= 0.999);
+  setText(refs.hqEnergyLabel, maxed ? "MAX" : `${energyPct}%`);
 }
 
 function fillHpBar(hp: number, maxHp: number): void {
@@ -1124,6 +1144,12 @@ function fillInspect(state: GameState): void {
   } else if (needsPipe) {
     setText(refs.inspectLine, "Lay conveyors to HQ");
     refs.inspectLine.hidden = false;
+  } else if (structure) {
+    const hvHint = hvPowerHint(state, structure);
+    if (hvHint) {
+      setText(refs.inspectLine, hvHint);
+      refs.inspectLine.hidden = false;
+    }
   }
   refs.upgradeBtn.disabled = locked;
   refs.sellBtn.disabled = locked;
@@ -1393,7 +1419,21 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   hqWarn.hidden = true;
   hqMeta.append(hqKicker, hqHp, hqWarn);
   hqTrack.append(hqTrail, hqFill, hqScan, hqMeta);
-  hqBar.append(hqTrack);
+  const hqEnergy = el("div", "hv-hqenergy");
+  hqEnergy.setAttribute("role", "meter");
+  hqEnergy.setAttribute("aria-label", "Base upgrade energy");
+  hqEnergy.setAttribute("aria-valuemin", "0");
+  hqEnergy.setAttribute("aria-valuemax", "100");
+  hqEnergy.setAttribute("aria-valuenow", "0");
+  const hqEnergyTrack = el("div", "hv-hqenergy-track");
+  const hqEnergyFill = el("div", "hv-hqenergy-fill");
+  const hqEnergyMeta = el("div", "hv-hqenergy-meta");
+  const hqEnergyKicker = el("span", "hv-hqenergy-kicker", "ENERGY");
+  const hqEnergyLabel = el("span", "hv-hqenergy-label", "0%");
+  hqEnergyMeta.append(hqEnergyKicker, hqEnergyLabel);
+  hqEnergyTrack.append(hqEnergyFill, hqEnergyMeta);
+  hqEnergy.append(hqEnergyTrack);
+  hqBar.append(hqTrack, hqEnergy);
 
   const hud = el("header", "hv-hud hv-glass");
   const stats = el("div", "hv-stats-inline");
@@ -2008,6 +2048,9 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
     hqFill,
     hqHp,
     hqWarn,
+    hqEnergy,
+    hqEnergyFill,
+    hqEnergyLabel,
     hqVignette,
   };
 

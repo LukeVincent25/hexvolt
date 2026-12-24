@@ -44,7 +44,8 @@ export type StructureKind =
   | "flak"
   | "missile"
   | "conveyor"
-  | "merger";
+  | "merger"
+  | "transformer";
 
 export type Mode = "inspect" | "build" | "wire" | "pipe" | "expand";
 export type BeltDir = 0 | 1 | 2 | 3 | 4 | 5;

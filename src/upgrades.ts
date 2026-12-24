@@ -112,6 +112,11 @@ const PROFILES: Record<StructureKind, ProfileRow> = {
     t2: util("Discharge Bank", "Faster discharge and a larger buffer", 10, 1, 4, 2600),
     t3a: util("Surge Shield Bank", "Surge-shields the local grid", 18, 1, 5, 3400),
   },
+  transformer: {
+    t1: util("Transformer", "Steps LV up to high voltage", 22, 1, 4),
+    t2: util("Transformer Mk II", "Cleaner step-up and extra HV headroom", 28, 1, 5),
+    t3a: util("Transformer Mk III", "High-voltage yard with surge buffer", 34, 1, 6),
+  },
   conveyor: {
     t1: util("Conveyor Belt", "One input, one output", 0, 1, 1),
     t2: util("Fast Belt", "Ore rides faster", 0, 1, 1),

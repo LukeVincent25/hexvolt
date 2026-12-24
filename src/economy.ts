@@ -1,5 +1,5 @@
 import { canPlace, getDef, needsBranch, refreshSolarMegas, sellValue, upgradeCost } from "./buildings";
-import { conveyorPathToHq, emitBeltPacket, extractorLinked as conveyorLinked } from "./conveyors";
+import { autoAlignNeighborhood, conveyorPathToHq, emitBeltPacket, extractorLinked as conveyorLinked, isBeltKind } from "./conveyors";
 import { structureUpgradeNeed } from "./hqProgress";
 import { dist, distToPolyline, hexDist, hexKey, hexNeighbors, hexToPixel, inMap, linkEdgeRoute, PIPE_EDGE_LATERAL, uid } from "./hex";
 import { disconnectWire } from "./power";
@@ -368,6 +368,7 @@ export function placeStructure(state: GameState, kind: StructureKind, hex: Hex):
   };
   state.structures.set(id, structure);
   tile.structureId = id;
+  if (isBeltKind(kind)) autoAlignNeighborhood(state, hex);
   state.built += 1;
   const pix = hexToPixel(hex.q, hex.r);
   for (let i = 0; i < 14; i++) {

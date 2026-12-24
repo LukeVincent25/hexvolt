@@ -197,6 +197,14 @@ export const BUILD_ICONS: Record<string, string> = {
   emp: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="#c084fc"/><circle cx="12" cy="12" r="6.4" fill="none" stroke="#e9d5ff" stroke-width="1.5"/><path d="M12 3.4v2.4M12 18.2v2.4M3.4 12h2.4M18.2 12h2.4" stroke="#a78bfa" stroke-width="1.5"/></svg>`,
   flak: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="13" width="10" height="6" rx="1.4" fill="#9a3412"/><rect x="12.4" y="9.2" width="7.4" height="2" rx="0.6" fill="#fdba74"/><rect x="12.4" y="12.2" width="7.4" height="2" rx="0.6" fill="#fb923c"/><circle cx="8" cy="16" r="1.4" fill="#fed7aa"/></svg>`,
   missile: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16.4 16.4 5l2.6 2.6L7.6 19z" fill="#f59e0b"/><path d="M16.2 5.2 19.4 4.2 18.4 7.4z" fill="#fde68a"/><path d="M6.2 17.6 4.4 20.2 8 18.6z" fill="#fb923c"/></svg>`,
+  transformer: `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="4.2" y="8.2" width="15.6" height="10.4" rx="1.6" fill="#3b0764"/>
+    <rect x="5.4" y="9.4" width="13.2" height="8" rx="1.2" fill="#6b21a8"/>
+    <circle cx="8.6" cy="13.4" r="2.5" fill="#f59e0b"/>
+    <circle cx="15.4" cy="13.4" r="2.5" fill="#e879f9"/>
+    <path d="M11.2 7.2h1.6v2.2h-1.6zM11.2 16.8h1.6v2.2h-1.6z" fill="#f5d0fe"/>
+    <path d="M12.8 4.4 10.6 8.2h2.1L11.6 11.2 15.2 6.6h-2.1z" fill="#fde047"/>
+  </svg>`,
   prism: `<svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 2.8 21.2 19.4H2.8L12 2.8z" fill="#a21caf"/>
     <path d="M12 5.2 18.8 18.2H5.2L12 5.2z" fill="#e879f9"/>

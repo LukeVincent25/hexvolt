@@ -96,6 +96,21 @@ export function createAudio(): AudioEngine & {
   let dangerRatio = 1;
   let nextBeatAt = 0;
 
+  const MUSIC_BPM = 172;
+  const MUSIC_STEP = 60 / MUSIC_BPM / 4;
+  const MUSIC_LEVEL = 0.11;
+  let musicBus: GainNode | null = null;
+  let musicFilter: BiquadFilterNode | null = null;
+  let musicOn = false;
+  let musicWanted = false;
+  let musicStep = 0;
+  let nextMusicAt = 0;
+  let padOscA: OscillatorNode | null = null;
+  let padOscB: OscillatorNode | null = null;
+  let padGain: GainNode | null = null;
+  let subOsc: OscillatorNode | null = null;
+  let subGain: GainNode | null = null;
+
   const lastAt: Partial<Record<SfxName, number>> = {};
 
   function now(): number {
@@ -142,6 +157,8 @@ export function createAudio(): AudioEngine & {
   function afterRunning(): void {
     ensureHum();
     applyHum();
+    ensureMusic();
+    applyMusic();
     if (pendingChime) {
       pendingChime = false;
       playUnlockChime();
@@ -219,6 +236,145 @@ export function createAudio(): AudioEngine & {
     humNoise.start();
 
     humStarted = true;
+  }
+
+  function ensureMusic(): void {
+    if (!ctx || !master || musicBus) return;
+    musicFilter = ctx.createBiquadFilter();
+    musicFilter.type = "lowpass";
+    musicFilter.frequency.value = 2400;
+    musicFilter.Q.value = 0.7;
+    musicBus = ctx.createGain();
+    musicBus.gain.value = 0;
+    musicFilter.connect(musicBus);
+    musicBus.connect(master);
+
+    padGain = ctx.createGain();
+    padGain.gain.value = 0.045;
+    padGain.connect(musicFilter);
+    padOscA = ctx.createOscillator();
+    padOscA.type = "sine";
+    padOscA.frequency.value = 110;
+    padOscB = ctx.createOscillator();
+    padOscB.type = "triangle";
+    padOscB.frequency.value = 164.8;
+    const padMix = ctx.createGain();
+    padMix.gain.value = 0.55;
+    padOscA.connect(padGain);
+    padOscB.connect(padMix);
+    padMix.connect(padGain);
+    padOscA.start();
+    padOscB.start();
+
+    subGain = ctx.createGain();
+    subGain.gain.value = 0.0001;
+    subGain.connect(musicFilter);
+    subOsc = ctx.createOscillator();
+    subOsc.type = "sine";
+    subOsc.frequency.value = 55;
+    subOsc.connect(subGain);
+    subOsc.start();
+  }
+
+  function applyMusic(): void {
+    if (!ctx || !musicBus) return;
+    const t = ctx.currentTime;
+    const live = musicWanted && musicOn && !isMuted && ctx.state === "running";
+    musicBus.gain.setTargetAtTime(live ? MUSIC_LEVEL : 0, t, live ? 0.45 : 0.18);
+    if (live && nextMusicAt < t) nextMusicAt = t + 0.04;
+  }
+
+  function setMusic(active: boolean): void {
+    musicWanted = Boolean(active);
+    musicOn = musicWanted;
+    if (!ready()) return;
+    ensureMusic();
+    applyMusic();
+  }
+
+  function musicTone(
+    type: OscillatorType,
+    freq: number,
+    dur: number,
+    peak: number,
+    t0: number,
+    dest: AudioNode,
+  ): void {
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+    osc.onended = () => disconnectAll([osc, g]);
+  }
+
+  function musicNoise(dur: number, peak: number, freq: number, t0: number, type: BiquadFilterType): void {
+    if (!ctx || !noiseBuf || !musicFilter) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const filt = ctx.createBiquadFilter();
+    filt.type = type;
+    filt.frequency.value = freq;
+    filt.Q.value = type === "bandpass" ? 1.4 : 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(musicFilter);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
+    src.onended = () => disconnectAll([src, filt, g]);
+  }
+
+  function scheduleMusic(): void {
+    if (!ctx || !musicFilter || !musicWanted || isMuted || ctx.state !== "running") return;
+    const t = ctx.currentTime;
+    if (nextMusicAt <= 0) nextMusicAt = t + 0.05;
+    const look = t + 0.14;
+    const roots = [55, 55, 49, 61.74];
+    const pads = [110, 130.81, 146.83, 164.81];
+    while (nextMusicAt < look) {
+      const step = musicStep % 16;
+      const bar = Math.floor(musicStep / 16) % 4;
+      const when = nextMusicAt;
+      if (step === 0 || step === 6 || step === 10) {
+        musicTone("sine", 78, 0.16, 0.55, when, musicFilter);
+        musicTone("triangle", 46, 0.2, 0.28, when, musicFilter);
+      }
+      if (step === 4 || step === 12) {
+        musicNoise(0.09, 0.22, 1800, when, "bandpass");
+        musicTone("triangle", 196, 0.08, 0.12, when, musicFilter);
+      }
+      if (step % 2 === 0) musicNoise(0.03, step % 4 === 0 ? 0.07 : 0.045, 6200, when, "highpass");
+      else musicNoise(0.018, 0.028, 7800, when + 0.012, "highpass");
+      if (step === 0 || step === 8) {
+        const root = roots[bar]!;
+        if (subOsc && subGain) {
+          subOsc.frequency.setTargetAtTime(root, when, 0.04);
+          subGain.gain.setTargetAtTime(0.22, when, 0.03);
+          subGain.gain.setTargetAtTime(0.08, when + MUSIC_STEP * 6, 0.08);
+        }
+        if (padOscA && padOscB) {
+          padOscA.frequency.setTargetAtTime(pads[bar]!, when, 0.2);
+          padOscB.frequency.setTargetAtTime(pads[(bar + 2) % 4]! * 1.5, when, 0.25);
+        }
+      }
+      if (step === 3 || step === 11) {
+        musicTone("sine", pads[bar]! * 2, 0.18, 0.035, when, musicFilter);
+      }
+      musicStep += 1;
+      nextMusicAt += MUSIC_STEP;
+    }
   }
 
   function applyHum(): void {
@@ -855,6 +1011,7 @@ export function createAudio(): AudioEngine & {
   function setMuted(m: boolean): void {
     isMuted = m;
     applyMaster();
+    applyMusic();
     if (m) nextBeatAt = 0;
     if (!m && ready()) playUnlockChime();
   }
@@ -877,6 +1034,7 @@ export function createAudio(): AudioEngine & {
 
   function tick(dt: number): void {
     tickDanger();
+    scheduleMusic();
     if (!ready() || !humStarted || !humOsc || !buzzOsc || !humNoiseFilter) return;
     const step = dt > 0 ? dt : 0;
     humTime += step;
@@ -907,6 +1065,7 @@ export function createAudio(): AudioEngine & {
     play,
     setHum,
     setHqDanger,
+    setMusic,
     tick,
   };
 }
