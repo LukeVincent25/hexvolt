@@ -198,7 +198,7 @@ const DEFS: Record<StructureKind, StructureDef> = {
     kind: "capacitor",
     name: "Capacitor",
     short: "Cap",
-    blurb: "Stores surplus joules to ride out a brownout.",
+    blurb: "Stores surplus joules to ride out a brownout. Turrets on this grid need a live Capacitor to Overcharge.",
     costIron: 24,
     costCrystal: 3,
     maxHp: 55,

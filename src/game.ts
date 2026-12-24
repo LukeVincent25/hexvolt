@@ -86,6 +86,7 @@ export function createGame(seed = (Math.random() * 1e9) | 0): GameState {
     beltIn: null,
     beltIn2: null,
     beltOut: null,
+    capacitorBacked: false,
   };
   const state: GameState = {
     seed,
@@ -119,7 +120,7 @@ export function createGame(seed = (Math.random() * 1e9) | 0): GameState {
     speed: 1,
     hoverHex: null,
     spawnQueue: [],
-    grid: { supplyW: hqGenWatts(1), demandW: 0, brownout: false, overload: false, networks: 1, lineLossW: 0 },
+    grid: { supplyW: hqGenWatts(1), demandW: 0, brownout: false, overload: false, networks: 1, lineLossW: 0, liveCapacitors: 0, turretsMissingCap: 0 },
     time: 0,
     kills: 0,
     built: 0,

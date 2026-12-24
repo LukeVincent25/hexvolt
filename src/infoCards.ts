@@ -1,7 +1,7 @@
 import { branchChoices, drawWatts, genWatts, getDef, upgradeCost } from "./buildings";
 import { formatKJ, nextHqThreshold } from "./hqProgress";
 import { branchPreview, profileFor, upgradePreview } from "./upgrades";
-import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar } from "./powerHud";
+import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar, turretCapStatus } from "./powerHud";
 import { formatWatts, hexKey } from "./hex";
 import { costBits, payLabel } from "./currency";
 import { buildStats, pipeStats, placedStats, wireStats, type StatSquare } from "./statSquares";
@@ -113,7 +113,7 @@ const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
   pylon: "Extends wire range. Draws 5 W to stay live.",
   conveyor: "Tap claimed hexes to lay belts. Tap a belt, then tap a glowing side for input and another for output.",
   merger: "Later belt junction. Tap the tile, then tap glowing sides for two inputs and one output.",
-  capacitor: "Stores surplus joules to ride out a brownout.",
+  capacitor: "Stores surplus joules to ride out a brownout and backs turret Overcharge on its grid.",
   extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W. Ore needs a conveyor route to HQ.",
   relay: "Adjacent turrets fire faster while this relay is powered. Draws 18 W.",
   radar: "Pushes fog of war back around its hex while powered. Draws 12 W.",
@@ -130,7 +130,7 @@ const WIRE_USE: Record<WireTier, string> = {
 function powerLine(kind: StructureKind): string {
   const d = getDef(kind);
   if (d.isGenerator) return `Generates ${formatWatts(d.genW)}`;
-  if (kind === "capacitor") return "Stores 1800 J · no idle draw";
+  if (kind === "capacitor") return "Stores 1800 J · backs Overcharge · no idle draw";
   if (d.isTurret) return `Draws ${formatWatts(d.drawW)} idle · ${formatWatts(d.drawW + d.fireDrawW)} firing`;
   return `Draws ${formatWatts(d.drawW)}`;
 }
@@ -183,6 +183,7 @@ export function buildInfoCard(kind: StructureKind): InfoCardModel {
   const extras: string[] = [];
   if (REQUIREMENTS[kind]) extras.push(REQUIREMENTS[kind]!);
   if (d.isTurret) extras.push(ATTACK_STYLE[kind] ?? d.blurb);
+  if (d.isTurret) extras.push("Uses Overcharge. A powered Capacitor must share this turret's grid before the special can charge or fire.");
   return {
     icon: kind,
     name: d.name,
@@ -250,7 +251,8 @@ export function placedInfoCard(state: GameState, structure: Structure): InfoCard
     if (getDef(structure.kind).isTurret) {
       const special = SPECIAL_NAMES[structure.kind] ?? "Overcharge";
       const sp = Math.round(Math.max(0, Math.min(1, structure.specialCharge ?? 0)) * 100);
-      live += ` · ${special} ${sp}%`;
+      const cap = turretCapStatus(state, structure);
+      live += cap.backed ? ` · ${special} ${sp}% · Cap backed` : ` · ${special} locked · Need Cap`;
     }
   } else {
     live = `${Math.ceil(structure.hp)} HP · ${formatWatts(drawWatts(structure))}`;
