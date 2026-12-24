@@ -1,7 +1,7 @@
 /** HQ base-tier progression: surplus Watts charge the core across 10 tiers. */
 
 import { hexToPixel } from "./hex";
-import type { GameState, HqTier, StructureKind, WireTier } from "./types";
+import { GENERATOR_BUDGET_W, type GameState, type HqTier, type StructureKind, type WireTier } from "./types";
 
 export type { HqTier };
 
@@ -12,35 +12,35 @@ export const HQ_MAX_TIER: HqTier = 10;
 
 /** Charge required to leave the listed tier. Leveling is meant to span a long run. */
 export const HQ_TIER_THRESHOLDS: Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, number> = {
-  1: 18000,
-  2: 32000,
-  3: 50000,
-  4: 72000,
-  5: 98000,
-  6: 130000,
-  7: 170000,
-  8: 220000,
-  9: 280000,
+  1: 14500,
+  2: 27000,
+  3: 44000,
+  4: 68000,
+  5: 96000,
+  6: 132000,
+  7: 176000,
+  8: 230000,
+  9: 296000,
 };
 
 /** Boss core bounties stay well below the next tier threshold. */
 export const HQ_BOSS_BOUNTY_KJ: Record<"titan" | "leviathan" | "dreadnought", number> = {
-  titan: 420,
-  leviathan: 780,
-  dreadnought: 1400,
+  titan: 480,
+  leviathan: 860,
+  dreadnought: 1500,
 };
 
 export const HQ_GEN_BY_TIER: Record<HqTier, number> = {
-  1: 300,
-  2: 320,
-  3: 340,
-  4: 360,
-  5: 385,
-  6: 410,
-  7: 435,
-  8: 465,
-  9: 500,
-  10: 540,
+  1: GENERATOR_BUDGET_W,
+  2: GENERATOR_BUDGET_W,
+  3: GENERATOR_BUDGET_W,
+  4: GENERATOR_BUDGET_W,
+  5: GENERATOR_BUDGET_W,
+  6: GENERATOR_BUDGET_W,
+  7: GENERATOR_BUDGET_W,
+  8: GENERATOR_BUDGET_W,
+  9: GENERATOR_BUDGET_W,
+  10: GENERATOR_BUDGET_W,
 };
 
 export const HQ_HP_BY_TIER: Record<HqTier, number> = {
@@ -101,7 +101,7 @@ export const UNLOCKS_AT: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, string[]> = 
   7: ["Overclock Relay"],
   8: ["Superconductor Wire (5200 W)", "Repair Beacon", "Transformer", "Path mastery upgrades"],
   9: ["Fusion Reactor", "Hyper Railgun", "Prism Beam Laser", "Seeker Battery"],
-  10: ["Nuclear Core", "Core overcharge", "HQ output 540 W", "Reinforced HQ integrity"],
+  10: ["Nuclear Core", "Core overcharge", "HQ output 150 W", "Reinforced HQ integrity"],
 };
 
 export interface UnlockCard {
@@ -143,14 +143,14 @@ export const UNLOCK_CARDS: Record<2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, UnlockCard
     { key: "transformer", icon: "transformer", name: "Transformer", blurb: "Steps standard power up to high voltage for advanced turrets." },
   ],
   9: [
-    { key: "fusion", icon: "fusion", name: "Fusion Reactor", blurb: "High-output plant that needs six empty neighbor hexes." },
+    { key: "fusion", icon: "fusion", name: "Fusion Reactor", blurb: "Reliable 150 W plant that needs six empty neighbor hexes." },
     { key: "railgun", icon: "railgun", name: "Hyper Railgun", blurb: "Long-range lance that punches a firing line." },
     { key: "prism", icon: "prism", name: "Prism Laser", blurb: "Beam turret that forks into nearby targets." },
     { key: "missile", icon: "missile", name: "Seeker Battery", blurb: "Homing missiles for gunships and bosses." },
   ],
   10: [
-    { key: "nuclear", icon: "nuclear", name: "Nuclear Core", blurb: "Top-tier plant that needs six empty neighbor hexes." },
-    { key: "hq4", icon: "hq", name: "Core Overcharge", blurb: "HQ output climbs to 540 W with a tougher hull." },
+    { key: "nuclear", icon: "nuclear", name: "Nuclear Core", blurb: "Top-tier 150 W plant that needs six empty neighbor hexes." },
+    { key: "hq4", icon: "hq", name: "Core Overcharge", blurb: "HQ keeps a 150 W bus and gains a tougher hull." },
   ],
 };
 

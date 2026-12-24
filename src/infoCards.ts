@@ -1,7 +1,8 @@
 import { branchChoices, drawWatts, genWatts, getDef, upgradeCost } from "./buildings";
+import { GENERATOR_WIRE_FULL, generatorHasFreeOut, isPowerGenerator, outgoingWireCount } from "./power";
 import { formatKJ, nextHqThreshold } from "./hqProgress";
 import { branchPreview, profileFor, upgradePreview } from "./upgrades";
-import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar } from "./powerHud";
+import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar, turretCapStatus } from "./powerHud";
 import { formatWatts, hexKey } from "./hex";
 import { costBits, payLabel } from "./currency";
 import { buildStats, pipeStats, placedStats, wireStats, type StatSquare } from "./statSquares";
@@ -100,39 +101,39 @@ export const SPECIAL_BLURBS: Partial<Record<StructureKind, string>> = {
 };
 
 const REQUIREMENTS: Partial<Record<StructureKind, string>> = {
-  hq: "Anchors the grid. Surplus Watts charge the next Base Tier continuously, including between waves.",
-  waterMill: "Must sit on a river hex. Output follows current, drop, and channel width.",
-  windTurbine: "Output follows exposure, ridge height, and channeled airflow.",
+  hq: "Anchors the grid. 150 W — enough for one firing turret. Sends power on 1 wire; branch with a Relay Pylon. Surplus Watts charge the next Base Tier continuously, including between waves.",
+  waterMill: "Must sit on a river hex. Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows current, drop, and channel width.",
+  windTurbine: "Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows exposure, ridge height, and channeled airflow.",
   solarArray:
-    "Output follows open sky, glare, and cliff shade. A Solar Array with Solar Arrays on all six neighboring hexes fuses into a Concentrated Solar Mega-Array. That seven-panel cluster produces 60% more power than seven standalone arrays. Demolishing any panel returns the remaining panels to regular Solar Arrays.",
+    "Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows open sky, glare, and cliff shade. A Solar Array with Solar Arrays on all six neighboring hexes fuses into a Concentrated Solar Mega-Array. Weak panels in that cluster lock at full rated output. Demolishing any panel returns the remaining panels to regular Solar Arrays.",
   fusion:
-    "Output follows heat, cooling water, and nearby crystal veins. The reactor needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect to the reactor.",
-  geothermal: "Output follows steam fissures, highland heat, and nearby vents. Best on or beside a geothermal landmark.",
-  tidal: "Must sit on a river hex. Output follows current, rapids, and channel pinch.",
+    "Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows heat, cooling water, and nearby crystal veins. The reactor needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect to the reactor.",
+  geothermal: "Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows steam fissures, highland heat, and nearby vents. Best on or beside a geothermal landmark.",
+  tidal: "Must sit on a river hex. Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows current, rapids, and channel pinch.",
   nuclear:
-    "Top-tier plant. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
-  pylon: "Extends wire range. Draws 5 W to stay live.",
+    "Top-tier plant. Rated 150 W for one turret. Sends power on 1 wire; branch with a Relay Pylon. Output follows highland rock and nearby crystal veins. The core needs all six neighboring hexes empty of buildings. Those six hexes stay clear while it stands. Wires can still connect.",
+  pylon: "Branches the grid. Draws 5 W to stay live. Use a Relay Pylon when a generator already has its 1 wire out.",
   transformer: "Steps standard grid power up to high voltage. Railguns, Prism Lasers, and Seeker Batteries only accept HV from a Transformer.",
   conveyor: "Tap claimed hexes to lay belts. New belts auto-align from extractors toward HQ and curve when the path turns. Tap a glowing side to retune.",
   merger: "Later belt junction. Auto-aligns two inputs and one output. Tap a glowing side to retune.",
-  capacitor: "Stores surplus joules to ride out a brownout.",
+  capacitor: "Stores surplus joules to ride out a brownout and backs turret Overcharge on its grid.",
   extractor: "Must sit on an iron, crystal, or rare resource node. Draws 40 W. Ore needs a conveyor route to HQ.",
-  relay: "Adjacent turrets fire faster while this relay is powered. Draws 18 W.",
-  radar: "Pushes fog of war back around its hex while powered. Draws 12 W.",
-  refinery: "Adjacent extractors yield more ore while this refinery is powered. Draws 28 W.",
-  beacon: "Repairs nearby structures over time while powered. Draws 16 W.",
+  relay: "Adjacent turrets fire faster while this relay is powered. Draws 32 W.",
+  radar: "Pushes fog of war back around its hex while powered. Draws 32 W.",
+  refinery: "Adjacent extractors yield more ore while this refinery is powered. Draws 32 W.",
+  beacon: "Repairs nearby structures over time while powered. Draws 32 W.",
 };
 
 const WIRE_USE: Record<WireTier, string> = {
-  1: "Short local links between nearby nodes. Free copper, 600 W cap — fine for early guns, tight for railguns.",
+  1: "Short local links between nearby nodes. Free copper, 600 W cap. Generators send only 1 wire out — branch with a Relay Pylon.",
   2: "Heavy trunk lines. Longer reach, 1800 W, and lower line loss for mid-game clusters.",
   3: "Ultra-high-wattage backbone. 5200 W, longest range, and zero line loss for late-wave grids.",
 };
 
 function powerLine(kind: StructureKind): string {
   const d = getDef(kind);
-  if (d.isGenerator) return `Generates ${formatWatts(d.genW)}`;
-  if (kind === "capacitor") return "Stores 1800 J · no idle draw";
+  if (d.isGenerator) return `Generates ${formatWatts(d.genW)} · 1 turret · 1 wire out`;
+  if (kind === "capacitor") return "Stores 1800 J · backs Overcharge · no idle draw";
   if (d.isTurret) return `Draws ${formatWatts(d.drawW)} idle · ${formatWatts(d.drawW + d.fireDrawW)} firing`;
   return `Draws ${formatWatts(d.drawW)}`;
 }
@@ -185,6 +186,7 @@ export function buildInfoCard(kind: StructureKind): InfoCardModel {
   const extras: string[] = [];
   if (REQUIREMENTS[kind]) extras.push(REQUIREMENTS[kind]!);
   if (d.isTurret) extras.push(ATTACK_STYLE[kind] ?? d.blurb);
+  if (d.isTurret) extras.push("Uses Overcharge. A powered Capacitor must share this turret's grid before the special can charge or fire.");
   return {
     icon: kind,
     name: d.name,
@@ -243,6 +245,15 @@ export function placedInfoCard(state: GameState, structure: Structure): InfoCard
     const util = generatorUtilization(state, structure, tile);
     live = `Utilization ${Math.round(util.pct)}% · ${Math.round(util.drawnW)} W / ${Math.round(util.maxW)} W`;
     extras.unshift(util.affinity);
+    if (isPowerGenerator(structure)) {
+      const out = outgoingWireCount(state, structure.id);
+      extras.unshift(
+        generatorHasFreeOut(state, structure.id)
+          ? `Wire out ${out}/1 · one turret per generator`
+          : `Wire out 1/1 · ${GENERATOR_WIRE_FULL}`,
+      );
+      live += generatorHasFreeOut(state, structure.id) ? " · Wire 0/1" : " · Wire 1/1 · use a Relay Pylon";
+    }
   } else if (showsPowerBar(structure)) {
     const peak = peakDrawW(structure);
     const recv = receivedPowerW(structure);
@@ -252,7 +263,8 @@ export function placedInfoCard(state: GameState, structure: Structure): InfoCard
     if (getDef(structure.kind).isTurret) {
       const special = SPECIAL_NAMES[structure.kind] ?? "Overcharge";
       const sp = Math.round(Math.max(0, Math.min(1, structure.specialCharge ?? 0)) * 100);
-      live += ` · ${special} ${sp}%`;
+      const cap = turretCapStatus(state, structure);
+      live += cap.backed ? ` · ${special} ${sp}% · Cap backed` : ` · ${special} locked · Need Cap`;
     }
   } else {
     live = `${Math.ceil(structure.hp)} HP · ${formatWatts(drawWatts(structure))}`;
@@ -296,7 +308,7 @@ export function categoryOfKind(kind: StructureKind): InfoCategory {
 
 export function enemyInfoCard(kind: EnemyKind, wave: number, bossId?: "titan" | "leviathan" | "dreadnought" | null): InfoCardModel {
   const intel = ENEMY_INTEL[kind];
-  const name = enemyDisplayName(kind, bossId ?? (kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null));
+  const name = enemyDisplayName(kind, bossId ?? (kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null));
   return {
     icon: "inspect",
     name,

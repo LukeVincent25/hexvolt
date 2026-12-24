@@ -2,7 +2,7 @@ import { drawWatts, effectiveDamage, effectiveRange, genWatts, getDef, sellValue
 import { peakWatts, profileFor, storeCapacity } from "./upgrades";
 import { extractorLinked } from "./economy";
 import { formatWatts, hexKey } from "./hex";
-import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar } from "./powerHud";
+import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar, turretCapStatus } from "./powerHud";
 import { costBits, payLabel, type PayBits } from "./currency";
 import {
   generatorScore,
@@ -78,7 +78,7 @@ const RATE_BODY =
   "Fire rate is shots per second, the inverse of the cycle interval. Power ratio scales the cooldown, so an underpowered turret cycles slower than its listed rate.";
 
 const POWER_BODY =
-  "Watts flow from generators through wires to every connected load. Underpowered machines receive a reduced power ratio and run weak. At 100% juiced the machine is fully supplied, turrets fire at full rate, and Overcharge can arm.";
+  "Watts flow from generators through wires to every connected load. Underpowered machines receive a reduced power ratio and run weak. At 100% juiced the machine is fully supplied and turrets fire at full rate. Overcharge also needs a powered Capacitor on the same grid.";
 
 const UTIL_BODY =
   "Utilization is the share of this generator's Watt output currently drawn by connected loads. Near 100% the grid is tight. Crossing 100%, or a brownout, throttles every load on the network.";
@@ -90,7 +90,7 @@ function specialBody(kind?: StructureKind): string {
   const named = kind ? SPECIAL_NAMES[kind] : undefined;
   const blurb = kind ? SPECIAL_BLURBS[kind] : undefined;
   const detail = named && blurb ? ` This turret's special is ${named}: ${blurb}` : "";
-  return `Staying at 100% power charges the turret's Overcharge Special over about 4.4 seconds. At full charge, tap Overdrive or wait a moment for it to fire.${detail} Dropping below full juice drains the charge.`;
+  return `This turret uses Overcharge. Staying at 100% power charges the special over about 4.4 seconds, but only while a powered Capacitor is wired onto the same grid. At full charge, tap Overdrive or wait a moment for it to fire.${detail} Without a Capacitor the turret still fires normally and cannot arm Overcharge. Dropping below full juice or losing Capacitor backing drains the charge.`;
 }
 
 function biomeBody(tile?: Tile, kind?: StructureKind): string {
@@ -211,10 +211,12 @@ export function buildStats(kind: StructureKind): StatSquare[] {
   const stats: StatSquare[] = [costStat(payLabel(costBits(d.costIron, d.costCrystal)), "Cost", costBits(d.costIron, d.costCrystal))];
   if (d.isGenerator) {
     stats.push(powerStat(`+${formatWatts(d.genW)}`, "Output", d.genW));
+    stats.push(specialStat("1 wire", "Out", "This generator sends power on only 1 wire. Branch the rest of the base through a Relay Pylon."));
     stats.push(specialStat("Geo", "Terrain", biomeBody(undefined, kind)));
   } else if (kind === "capacitor") {
     stats.push(powerStat(`${CAPACITOR_JOULES} J`, "Capacity"));
     stats.push(powerStat("0 W", "Draw", 0));
+    stats.push(specialStat("Overcharge", "Turrets", "A powered Capacitor on a grid lets every turret on that network arm Overcharge specials. Without one, those guns stay in normal fire."));
   } else if (kind === "extractor") {
     stats.push(powerStat(formatWatts(d.drawW), "Draw", d.drawW));
     stats.push(costStat("1.6/s", "Yield", { iron: 1.6, suffix: "/s", showIron: true }));
@@ -291,8 +293,9 @@ export function placedStats(state: GameState, structure: Structure): StatSquare[
     stats.push(costStat(linked ? y.value : "No belt", "Yield", linked ? y.pay : undefined));
   }
   if (d.isTurret) {
+    const cap = turretCapStatus(state, structure);
     const sp = Math.round(Math.max(0, Math.min(1, structure.specialCharge ?? 0)) * 100);
-    stats.push(specialStat(`${sp}%`, "Special", specialBody(structure.kind)));
+    stats.push(specialStat(cap.backed ? `${sp}%` : "Need Cap", "Special", `${specialBody(structure.kind)} ${cap.detail}`));
   }
   if (structure.kind !== "hq") {
     const refund = sellValue(structure);

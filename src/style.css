@@ -256,6 +256,15 @@ button:disabled {
 .hv-grid-readout { color: var(--cyan); }
 .hv-grid-readout.is-brownout { color: var(--amber); }
 .hv-grid-readout.is-overload { color: var(--red); }
+.hv-grid-readout.is-need-cap { color: var(--amber); }
+.hv-grid-cap {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.hv-grid-cap.is-ok { color: #7af0ff; }
+.hv-grid-cap.is-missing { color: var(--amber); }
 
 .hv-wave-timer {
   margin-left: auto;
@@ -291,6 +300,19 @@ button:disabled {
 .hv-charge.is-full > i {
   background: #ffe08a;
   box-shadow: 0 0 5px rgba(255, 214, 120, 0.85);
+}
+
+.hv-charge.is-oc {
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.85);
+}
+
+.hv-charge.is-nocap {
+  box-shadow: 0 0 0 1px rgba(251, 113, 133, 0.9);
+}
+
+.hv-charge.is-nocap > i {
+  background: #fb7185;
+  box-shadow: 0 0 4px rgba(251, 113, 133, 0.7);
 }
 
 .hv-wave {
@@ -429,7 +451,7 @@ button:disabled {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 12;
+  z-index: 27;
 }
 
 .hv-tip {
@@ -457,6 +479,15 @@ button:disabled {
 .hv-tip.is-bad {
   border-color: rgba(255, 93, 122, 0.7);
   color: #ffd0d6;
+}
+
+.hv-tip.is-overcharge {
+  z-index: 27;
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.hv-tip.is-overcharge.is-bad {
+  border-color: rgba(251, 113, 133, 0.85);
 }
 
 .hv-combat-float {
@@ -750,6 +781,12 @@ button:disabled {
 
 .hv-meter-fill.is-special {
   background: linear-gradient(90deg, #b45309, #f59e0b);
+}
+
+.hv-meter-fill.is-special.is-locked {
+  background: linear-gradient(90deg, #7f1d1d, #fb7185);
+  box-shadow: none;
+  animation: none;
 }
 
 .hv-meter-fill.is-ready {

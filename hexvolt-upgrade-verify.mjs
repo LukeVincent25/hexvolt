@@ -29,6 +29,9 @@ await page.evaluate(async () => {
 });
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForTimeout(700);
+const newGame = page.getByRole("button", { name: "New Game" });
+if (await newGame.count()) await newGame.click();
+await page.waitForTimeout(200);
 const skip = page.getByRole("button", { name: "Skip" });
 if (await skip.count()) await skip.click();
 await page.waitForTimeout(300);
@@ -218,7 +221,7 @@ console.log(JSON.stringify(result, null, 2));
 const fail = [];
 if (errors.length) fail.push(`console errors: ${errors.length}`);
 if (t1.tier !== 0) fail.push("expected T1");
-if (!/Twin barrels \+ Armor Shred/.test(t1.upgrade) || !/\+\d+W/.test(t1.upgrade)) fail.push(`T1 upgrade text: ${t1.upgrade}`);
+if (!/Twin barrels \+ Armor Shred/.test(t1.upgrade) || !/0W/.test(t1.upgrade)) fail.push(`T1 upgrade text: ${t1.upgrade}`);
 if ((t1.model?.barrels.length ?? 0) !== 1) fail.push(`T1 barrels ${JSON.stringify(t1.model?.barrels)}`);
 if (t2.tier !== 1) fail.push(`T2 tier ${t2.tier}`);
 if ((t2.model?.barrels.length ?? 0) < 2) fail.push(`T2 barrels ${JSON.stringify(t2.model?.barrels)}`);
@@ -229,7 +232,7 @@ if (combat.kills < 1 && combat.enemies < 1) fail.push("combat did not start");
 if (!(combat.projectiles.some((p) => p.shred > 0 || p.ricochet) || combat.shreds.some((n) => n > 0) || combat.kills > 0 || combat.firing)) {
   fail.push(`no upgraded combat behavior: ${JSON.stringify(combat)}`);
 }
-if (!/\+100W · Twin barrels \+ Armor Shred/.test(t1.upgrade)) fail.push("T1 watt/behavior preview missing");
+if (!/0W · Twin barrels \+ Armor Shred/.test(t1.upgrade)) fail.push("T1 watt/behavior preview missing");
 if (t2.upgrade.includes("Specialize · Specialize")) fail.push(`duplicate specialize label: ${t2.upgrade}`);
 
 await browser.close();

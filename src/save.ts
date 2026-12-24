@@ -186,6 +186,7 @@ function restoreState(saved: SerializedState): GameState | null {
       beltIn: structure.beltIn ?? null,
       beltIn2: structure.beltIn2 ?? null,
       beltOut: structure.beltOut ?? null,
+      capacitorBacked: Boolean(structure.capacitorBacked),
     });
   }
   if (!structures.has("hq") || !tiles.has("0,0")) return null;

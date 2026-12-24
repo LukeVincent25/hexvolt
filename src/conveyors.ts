@@ -328,6 +328,7 @@ export function previewBeltPorts(
     beltIn: null,
     beltIn2: null,
     beltOut: null,
+    capacitorBacked: false,
   };
   autoAlignBelt(state, fake, true);
   return { inn: fake.beltIn, inn2: fake.beltIn2, out: fake.beltOut };

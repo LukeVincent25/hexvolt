@@ -12,6 +12,8 @@ import {
 } from "./voltage";
 import {
   CAPACITOR_JOULES,
+  GENERATOR_BUDGET_W,
+  GENERATOR_OUT_WIRES,
   PYLON_WIRE_RANGE,
   WIRE_RANGE,
   WIRE_TIERS,
@@ -25,6 +27,9 @@ import {
   type WireDef,
   type WireTier,
 } from "./types";
+
+export const GENERATOR_WIRE_FULL =
+  "Generator already has 1 wire out · branch with a Relay Pylon";
 
 const BROWNOUT_FLOOR = 0.15;
 const OVERLOAD_FLOOR = 0.08;
@@ -109,9 +114,11 @@ function generatorWatts(state: GameState, s: Structure, hv = false): number {
     produced = 0;
   }
   if (!Number.isFinite(produced)) produced = 0;
-  if (s.kind === "hq" || s.id === HQ_ID) return Math.max(produced + (state.relicBonusW || 0), 1);
+  if (s.kind === "hq" || s.id === HQ_ID) {
+    return Math.min(GENERATOR_BUDGET_W, Math.max(produced + (state.relicBonusW || 0), 1));
+  }
   if (s.tier >= 2) produced *= 1 + neighborAura(state, s);
-  return Math.max(0, produced);
+  return Math.min(GENERATOR_BUDGET_W, Math.max(0, produced));
 }
 
 function neighborAura(state: GameState, s: Structure): number {
@@ -149,6 +156,33 @@ function wireCount(state: GameState, id: string): number {
     if (w.a === id || w.b === id) n += 1;
   }
   return n;
+}
+
+export function isPowerGenerator(s: Structure | undefined | null): boolean {
+  if (!s) return false;
+  if (s.kind === "hq" || s.id === HQ_ID) return true;
+  return Boolean(structureDef(s.kind)?.isGenerator);
+}
+
+export function outgoingWireCount(state: GameState, id: string): number {
+  let n = 0;
+  for (const w of state.wires) {
+    if (w.a === id) n += 1;
+  }
+  return n;
+}
+
+export function generatorHasFreeOut(state: GameState, id: string): boolean {
+  const s = state.structures.get(id);
+  if (!isPowerGenerator(s)) return true;
+  return outgoingWireCount(state, id) < GENERATOR_OUT_WIRES;
+}
+
+function canonicalWireEnds(state: GameState, a: string, b: string): { a: string; b: string } {
+  const sa = state.structures.get(a);
+  const sb = state.structures.get(b);
+  if (isPowerGenerator(sb) && !isPowerGenerator(sa)) return { a: b, b: a };
+  return { a, b };
 }
 
 function alreadyWired(state: GameState, a: string, b: string): boolean {
@@ -191,12 +225,19 @@ function topologyError(
   tier: WireTier,
 ): string | null {
   if (a === b) return "Same node";
+  const ends = canonicalWireEnds(state, a, b);
+  a = ends.a;
+  b = ends.b;
   const sa = state.structures.get(a);
   const sb = state.structures.get(b);
   if (!sa || !sb) return "Missing structure";
   if (alreadyWired(state, a, b)) return "Already linked";
   const d = spanBetween(state, a, b);
   if (d > linkRangeForTier(state, a, b, tier) + 1e-6) return "Out of range";
+  if (isPowerGenerator(sa) && outgoingWireCount(state, a) >= GENERATOR_OUT_WIRES) return GENERATOR_WIRE_FULL;
+  if (isPowerGenerator(sb) && !isPowerGenerator(sa) && outgoingWireCount(state, b) >= GENERATOR_OUT_WIRES) {
+    return GENERATOR_WIRE_FULL;
+  }
   if (wireCount(state, a) >= profileFor(sa).linkCap) return "Link capacity full";
   if (wireCount(state, b) >= profileFor(sb).linkCap) return "Link capacity full";
   const volt = voltageLinkError(sa, sb);
@@ -416,6 +457,7 @@ function applyPower(state: GameState, net: NetworkSolve, hv = false): void {
     if (s.specialCharge == null) s.specialCharge = 0;
     if (s.specialReadyT == null) s.specialReadyT = 0;
     if (s.overdriveT == null) s.overdriveT = 0;
+    if (s.capacitorBacked == null) s.capacitorBacked = false;
     if (hv && isTransformer(s.kind)) continue;
     if (isGeneratorNode(s, hv)) {
       s.powered = true;
@@ -429,6 +471,16 @@ function applyPower(state: GameState, net: NetworkSolve, hv = false): void {
     }
     s.powered = true;
     s.powerRatio = (s.empT ?? 0) > 0 ? net.powerRatio * 0.48 : net.powerRatio;
+  }
+
+  const liveCap = net.ids.some((id) => {
+    const node = state.structures.get(id);
+    return Boolean(node && node.kind === "capacitor" && node.powered);
+  });
+  for (const id of net.ids) {
+    const s = state.structures.get(id);
+    if (!s) continue;
+    s.capacitorBacked = liveCap;
   }
 }
 
@@ -816,12 +868,13 @@ export function connectWire(state: GameState, a: string, b: string): boolean {
   if (canWire(state, a, b) !== null) return false;
   const def = wireDef(selectedTier(state));
   if (affordError(state, def) !== null) return false;
+  const ends = canonicalWireEnds(state, a, b);
   state.iron -= def.costIron;
   state.crystal -= def.costCrystal;
   state.wires.push({
     id: uid("wire"),
-    a,
-    b,
+    a: ends.a,
+    b: ends.b,
     load: 0,
     tier: def.tier,
     capacityW: def.capacityW,
@@ -864,7 +917,18 @@ export function wireInvested(wire: Wire): { iron: number; crystal: number } {
   return { iron, crystal };
 }
 
+export function reverseWireError(state: GameState, wireId: string): string | null {
+  const wire = state.wires.find((w) => w.id === wireId);
+  if (!wire) return "Missing wire";
+  const nextSource = state.structures.get(wire.b);
+  if (isPowerGenerator(nextSource) && outgoingWireCount(state, wire.b) >= GENERATOR_OUT_WIRES) {
+    return GENERATOR_WIRE_FULL;
+  }
+  return null;
+}
+
 export function reverseWire(state: GameState, wireId: string): boolean {
+  if (reverseWireError(state, wireId) !== null) return false;
   const wire = state.wires.find((w) => w.id === wireId);
   if (!wire) return false;
   const source = wire.a;
@@ -913,13 +977,16 @@ export function rerouteWire(
   const idx = state.wires.findIndex((w) => w.id === wireId);
   if (idx < 0) return false;
   state.wires.splice(idx, 1);
-  const err = topologyError(state, other, newId, wire.tier);
+  const nextA = end === "a" ? newId : other;
+  const nextB = end === "a" ? other : newId;
+  const err = topologyError(state, nextA, nextB, wire.tier);
   if (err !== null) {
     state.wires.splice(idx, 0, wire);
     return false;
   }
-  if (end === "a") wire.a = newId;
-  else wire.b = newId;
+  const ends = canonicalWireEnds(state, nextA, nextB);
+  wire.a = ends.a;
+  wire.b = ends.b;
   state.wires.splice(idx, 0, wire);
   return true;
 }
@@ -957,6 +1024,50 @@ export function isNodePoweredSource(state: GameState, id: string): boolean {
   return s.powered;
 }
 
+/** Turrets arm Overcharge specials; those specials need a live Capacitor on the same grid. */
+export function usesSupercharge(kind: StructureKind): boolean {
+  return Boolean(structureDef(kind)?.isTurret);
+}
+
+function connectedIds(state: GameState, startId: string): string[] {
+  if (!state.structures.has(startId)) return [];
+  const adj = buildAdjacency(state);
+  const seen = new Set<string>([startId]);
+  const queue = [startId];
+  let qi = 0;
+  while (qi < queue.length) {
+    const id = queue[qi]!;
+    qi += 1;
+    const neighbors = adj.get(id);
+    if (!neighbors) continue;
+    for (const n of neighbors) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      queue.push(n);
+    }
+  }
+  return queue;
+}
+
+/** A powered Capacitor on the same wired network can back Overcharge. */
+export function networkHasLiveCapacitor(state: GameState, structureId: string): boolean {
+  for (const id of connectedIds(state, structureId)) {
+    const node = state.structures.get(id);
+    if (node?.kind === "capacitor" && node.powered) return true;
+  }
+  return false;
+}
+
+export function hasCapacitorBacking(state: GameState, s: Structure): boolean {
+  return networkHasLiveCapacitor(state, s.id);
+}
+
+export function canArmSupercharge(state: GameState, s: Structure): boolean {
+  if (!usesSupercharge(s.kind)) return false;
+  if (!s.powered || s.powerRatio < 0.98 || (s.powerFill ?? 0) < 0.98) return false;
+  return hasCapacitorBacking(state, s);
+}
+
 export function solveGrid(state: GameState, dt: number): void {
   const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   if (!Array.isArray(state.wires)) state.wires = [];
@@ -983,6 +1094,8 @@ export function solveGrid(state: GameState, dt: number): void {
   let lineLossW = 0;
   let brownout = false;
   let overload = false;
+  let liveCapacitors = 0;
+  let turretsMissingCap = 0;
 
   for (const ids of components) {
     const net = solveNetworkSide(state, ids, adj, step, false);
@@ -1005,6 +1118,12 @@ export function solveGrid(state: GameState, dt: number): void {
     if (net.overload) overload = true;
   }
 
+  for (const s of state.structures.values()) {
+    if (s.capacitorBacked == null) s.capacitorBacked = false;
+    if (s.kind === "capacitor" && s.powered) liveCapacitors += 1;
+    if (usesSupercharge(s.kind) && !s.capacitorBacked) turretsMissingCap += 1;
+  }
+
   refreshPulses(state, step, nets);
   updatePowerFills(state, step);
 
@@ -1015,5 +1134,7 @@ export function solveGrid(state: GameState, dt: number): void {
     overload,
     networks: nets.length,
     lineLossW,
+    liveCapacitors,
+    turretsMissingCap,
   };
 }

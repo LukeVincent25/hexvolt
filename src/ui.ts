@@ -19,10 +19,11 @@ import type { TerrainTrait } from "./terrainCards";
 import { ENEMY_INTEL, bossName, upcomingWaveIndex } from "./enemyIntel";
 import { waveIntel } from "./enemies";
 import { generatorScore, isGeneratorKind, landmarkLabel, projectedWatts, spectrumCss, synergyBadges } from "./terrain";
-import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar } from "./powerHud";
+import { SPECIAL_NAMES, generatorUtilization, peakDrawW, receivedPowerW, showsPowerBar, superchargeHudLabel, turretCapStatus } from "./powerHud";
 import type { UiHandlers } from "./contracts";
 import { claimCost, extractorLinked } from "./economy";
 import { buildLocked, isClaimable } from "./game";
+import { GENERATOR_WIRE_FULL, generatorHasFreeOut, isPowerGenerator, outgoingWireCount } from "./power";
 import { latestSave, listSaves, saveLabel, SAVE_SLOTS, type SaveSlot } from "./save";
 import { formatWatts, hexKey, hexToPixel, pixelToHex } from "./hex";
 import { BUILD_ICONS } from "./icons";
@@ -121,7 +122,7 @@ const MODES: { mode: Mode; label: string; aria: string }[] = [
 
 const ONBOARD = [
   { title: "Claim the frontier", body: "Tap a glowing frontier hex, then press Expand to claim it." },
-  { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Tap a wire to flip its flow." },
+  { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Each generator sends only 1 wire — branch with a Relay Pylon. Tap a wire to flip its flow." },
   { title: "Hold the HQ", body: "Waves launch when the countdown ends. You can keep building, wiring, and collecting iron during the fight." },
 ];
 
@@ -336,8 +337,8 @@ const CURRENCY_ICONS = {
 };
 
 const currencyState = {
-  iron: { shown: 140, pending: 0, lastFlush: 0 },
-  crystal: { shown: 22, pending: 0, lastFlush: 0 },
+  iron: { shown: 168, pending: 0, lastFlush: 0 },
+  crystal: { shown: 24, pending: 0, lastFlush: 0 },
   rare: { shown: 0, pending: 0, lastFlush: 0 },
 };
 
@@ -1110,12 +1111,13 @@ function fillInspect(state: GameState): void {
         refs.powerFill.style.width = `${pct}%`;
         refs.powerFill.className = `hv-meter-fill is-charge${pct >= 100 ? " is-full" : " is-filling"}`;
         if (def.isTurret) {
+          const cap = turretCapStatus(state, structure);
           const sp = Math.round(Math.max(0, Math.min(1, structure.specialCharge ?? 0)) * 100);
           refs.specialBox.hidden = false;
-          setText(refs.specialLabel, `${sp}%`);
-          refs.specialFill.style.width = `${sp}%`;
-          refs.specialFill.className = `hv-meter-fill is-special${sp >= 100 ? " is-ready" : ""}`;
-          refs.specialBtn.hidden = sp < 100;
+          setText(refs.specialLabel, cap.backed ? `Special: ${sp}% · Cap backed` : "Special: Need Cap");
+          refs.specialFill.style.width = cap.backed ? `${sp}%` : "0%";
+          refs.specialFill.className = `hv-meter-fill is-special${cap.backed && sp >= 100 ? " is-ready" : ""}${cap.backed ? "" : " is-locked"}`;
+          refs.specialBtn.hidden = !cap.backed || sp < 100;
         }
       }
     }
@@ -1148,6 +1150,19 @@ function fillInspect(state: GameState): void {
     const hvHint = hvPowerHint(state, structure);
     if (hvHint) {
       setText(refs.inspectLine, hvHint);
+      refs.inspectLine.hidden = false;
+    } else if (isPowerGenerator(structure)) {
+      const out = outgoingWireCount(state, structure.id);
+      setText(
+        refs.inspectLine,
+        generatorHasFreeOut(state, structure.id)
+          ? `Wire out ${out}/1 · branch extra loads with a Relay Pylon`
+          : GENERATOR_WIRE_FULL,
+      );
+      refs.inspectLine.hidden = false;
+    } else if (getDef(structure.kind).isTurret) {
+      const cap = turretCapStatus(state, structure);
+      setText(refs.inspectLine, cap.backed ? "Overcharge · Capacitor backed" : "Overcharge needs a Capacitor on this grid");
       refs.inspectLine.hidden = false;
     }
   }
@@ -1275,8 +1290,14 @@ function syncFloats(state: GameState, cam: Camera): void {
       refs.floats.append(node);
       floatNodes.set(badge.id, node);
     }
-    node.className = `hv-tip${badge.ok ? "" : " is-bad"}`;
-    node.style.transform = `translate(${badge.x}px, ${badge.y}px) translate(-50%, -120%)`;
+    node.className = `hv-tip${badge.ok ? "" : " is-bad"}${badge.kind === "overcharge" ? " is-overcharge" : ""}`;
+    let tipY = badge.y;
+    if (badge.kind === "overcharge") {
+      const inspectBox = refs.inspect.classList.contains("is-on") ? refs.inspect.getBoundingClientRect() : null;
+      if (inspectBox && inspectBox.height > 0) tipY = Math.min(tipY, inspectBox.top - 8);
+      tipY = Math.max(tipY, 78);
+    }
+    node.style.transform = `translate(${badge.x}px, ${tipY}px) translate(-50%, -120%)`;
     const floatKey = `${badge.icon ?? ""}|${badge.label}|${badge.costIron ?? ""}|${badge.costCrystal ?? ""}`;
     if (node.dataset.key !== floatKey) {
       node.dataset.key = floatKey;
@@ -1326,6 +1347,11 @@ function syncChargeBars(state: GameState): void {
     node.hidden = false;
     node.style.transform = `translate(${scr.x}px, ${scr.y + 2}px) translate(-50%, 0)`;
     node.classList.toggle("is-full", fill >= 0.98);
+    const turret = getDef(s.kind).isTurret;
+    const cap = turret ? turretCapStatus(state, s) : null;
+    node.classList.toggle("is-nocap", Boolean(turret && cap && !cap.backed));
+    node.classList.toggle("is-oc", Boolean(turret && cap?.backed && (s.specialCharge ?? 0) > 0.02));
+    node.title = turret ? (cap?.backed ? "Overcharge · Capacitor backed" : "Overcharge needs a Capacitor") : "";
     const bar = node.firstElementChild as HTMLElement | null;
     if (bar) bar.style.width = `${Math.round(fill * 100)}%`;
   }
@@ -1437,15 +1463,17 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
 
   const hud = el("header", "hv-hud hv-glass");
   const stats = el("div", "hv-stats-inline");
-  const iron = currencyPill("iron", "140");
-  const crystal = currencyPill("crystal", "22");
+  const iron = currencyPill("iron", "168");
+  const crystal = currencyPill("crystal", "24");
   const rare = currencyPill("rare", "0");
   const gridText = el("span", "hv-stat-i hv-grid-readout");
   const gridIco = el("span", "hv-cur-ico");
   const gridVal = el("span", "hv-grid-val", "300/0W");
+  const gridCap = el("span", "hv-grid-cap", "");
+  gridCap.hidden = true;
   gridIco.innerHTML = CURRENCY_ICONS.bolt;
-  gridText.append(gridIco, gridVal);
-  const waveTimer = el("span", "hv-stat-i hv-wave-timer", "WAVE 1 · 1:15");
+  gridText.append(gridIco, gridVal, gridCap);
+  const waveTimer = el("span", "hv-stat-i hv-wave-timer", "WAVE 1 · 1:20");
   stats.append(iron, crystal, rare, gridText, waveTimer);
 
   const menuBtn = btn("hv-icon-btn", "Menu");
@@ -1747,7 +1775,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const linkDone = btn("hv-link-x", "Done");
   linkDone.append(icon("close"));
   const linkText = el("span", "hv-link-text", "1 · Tap source");
-  const linkHint = el("span", "hv-link-hint", "Tap wire to flip");
+  const linkHint = el("span", "hv-link-hint", "1 wire per generator · branch with a Pylon");
   const linkCancel = btn("hv-link-cancel", "Cancel");
   linkCancel.append(document.createTextNode("Cancel"));
   linkCancel.hidden = true;
@@ -2098,8 +2126,17 @@ export function sync(state: GameState, cam: Camera): void {
   syncCurrency(refs.rare, Math.floor(state.rare), "rare");
   const gridVal = refs.gridText.querySelector<HTMLElement>(".hv-grid-val");
   if (gridVal) flashText(gridVal, `${Math.round(state.grid.supplyW)}/${Math.round(state.grid.demandW)}W`, "grid");
+  const gridCap = refs.gridText.querySelector<HTMLElement>(".hv-grid-cap");
+  const capHud = superchargeHudLabel(state);
+  if (gridCap) {
+    gridCap.hidden = !capHud;
+    setText(gridCap, capHud);
+    setClass(gridCap, "is-missing", (state.grid.turretsMissingCap ?? 0) > 0);
+    setClass(gridCap, "is-ok", (state.grid.turretsMissingCap ?? 0) === 0 && capHud.length > 0);
+  }
   setClass(refs.gridText, "is-brownout", state.grid.brownout && !state.grid.overload);
   setClass(refs.gridText, "is-overload", state.grid.overload);
+  setClass(refs.gridText, "is-need-cap", (state.grid.turretsMissingCap ?? 0) > 0);
 
   const waveN = state.phase === "prep" ? Math.min(state.maxWaves, state.wave + 1) : Math.max(1, state.wave);
   const locked = buildLocked(state);
@@ -2147,8 +2184,11 @@ export function sync(state: GameState, cam: Camera): void {
   const linkDelete = refs.linkPrompt.querySelector(".hv-link-del") as HTMLButtonElement | null;
   const linkingFrom = Boolean(state.wireFromId || state.pipeFromId);
   if (linkText) {
+    const from = state.wireFromId ? state.structures.get(state.wireFromId) : undefined;
     const prompt = linkingFrom
-      ? "2 · Tap destination"
+      ? isPowerGenerator(from)
+        ? "2 · Tap destination · generator 1 wire"
+        : "2 · Tap destination"
       : state.selectedWireId
         ? "Flow reversed · tap Delete"
         : state.selectedPipeId
@@ -2156,7 +2196,17 @@ export function sync(state: GameState, cam: Camera): void {
           : "1 · Tap source";
     if (linkText.textContent !== prompt) linkText.textContent = prompt;
   }
-  if (linkHint) linkHint.hidden = linkingFrom || Boolean(state.selectedWireId || state.selectedPipeId);
+  if (linkHint) {
+    const from = state.wireFromId ? state.structures.get(state.wireFromId) : undefined;
+    const hint =
+      state.mode === "wire" && isPowerGenerator(from) && state.wireFromId && !generatorHasFreeOut(state, state.wireFromId)
+        ? GENERATOR_WIRE_FULL
+        : state.mode === "wire"
+          ? "1 wire per generator · branch with a Pylon"
+          : "Tap wire to flip";
+    if (linkHint.textContent !== hint) linkHint.textContent = hint;
+    linkHint.hidden = Boolean(state.selectedWireId || state.selectedPipeId);
+  }
   if (linkCancel) linkCancel.hidden = !linkingFrom;
   if (linkDelete) linkDelete.hidden = !state.selectedWireId && !state.selectedPipeId;
   setClass(refs.linkPrompt, "is-step2", linkingFrom);
@@ -2299,8 +2349,8 @@ function syncIntel(state: GameState): void {
       chip.append(el("span", "hv-intel-name", intel.name.split(" ")[0] ?? intel.name), el("span", "hv-intel-count", `×${group.count}`));
       bindLongPress(
         chip,
-        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
-        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 15 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
+        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
+        () => openInfo(enemyInfoCard(group.kind, wave, group.kind === "boss" ? (wave >= 20 ? "dreadnought" : wave >= 10 ? "leviathan" : "titan") : null), { kind: "enemy", id: group.kind }),
       );
       return chip;
     }),
