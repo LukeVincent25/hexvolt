@@ -138,6 +138,8 @@ export interface Structure {
   beltIn: BeltDir | null;
   beltIn2: BeltDir | null;
   beltOut: BeltDir | null;
+  /** True when a powered Capacitor shares this structure's live grid. */
+  capacitorBacked: boolean;
 }
 
 export interface WireDef {
@@ -286,6 +288,8 @@ export interface GridSnapshot {
   overload: boolean;
   networks: number;
   lineLossW: number;
+  liveCapacitors: number;
+  turretsMissingCap: number;
 }
 
 export interface WavePlan {

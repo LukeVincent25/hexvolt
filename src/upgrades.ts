@@ -108,7 +108,7 @@ const PROFILES: Record<StructureKind, ProfileRow> = {
     t3a: util("Active Router", "Active power routing and surge shield", 26, 1, 8, 0, 0.7),
   },
   capacitor: {
-    t1: util("Capacitor Bank", "Stores surplus joules", 0, 1, 3, 1800),
+    t1: util("Capacitor Bank", "Stores surplus joules and backs turret Overcharge", 0, 1, 3, 1800),
     t2: util("Discharge Bank", "Faster discharge and a larger buffer", 10, 1, 4, 2600),
     t3a: util("Surge Shield Bank", "Surge-shields the local grid", 18, 1, 5, 3400),
   },

@@ -20,7 +20,7 @@ import { FLIGHT_CLEARANCE, diveFlightHeight, flightHeight, groundHeight, hqImpac
 import { SALVAGE_ABSORB_T } from "./salvage";
 import { hqDiveAmountLive } from "./enemies";
 import { bindMuzzleReader } from "./muzzle";
-import { showsPowerBar } from "./powerHud";
+import { showsPowerBar, turretCapStatus } from "./powerHud";
 import {
   animateModel,
   applyHqCharge,
@@ -1555,28 +1555,51 @@ function addSelectedPowerFx(state: GameState): void {
     arc.position.set(p.x, p.y + 1.6, p.z);
   }
 
-  if (def.isTurret && (s.specialCharge ?? 0) > 0.02) {
-    const ready = (s.specialCharge ?? 0) >= 0.995;
-    const pulse = 0.35 + Math.sin(state.time * (ready ? 8.5 : 4.2)) * (ready ? 0.28 : 0.12);
-    const aura = cachedObject("power-aura", () => {
-      const mesh = new THREE.Mesh(
-        new THREE.RingGeometry(HEX_SIZE * 0.78, HEX_SIZE * 1.02, 36),
-        new THREE.MeshBasicMaterial({
-          color: 0xf59e0b,
-          transparent: true,
-          opacity: pulse,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      mesh.rotation.x = -Math.PI / 2;
-      return mesh;
-    }) as THREE.Mesh;
-    const auraMat = aura.material as THREE.MeshBasicMaterial;
-    auraMat.color.setHex(ready ? 0xfde68a : 0xf59e0b);
-    auraMat.opacity = pulse;
-    aura.position.set(p.x, p.y + 1.9, p.z);
+  if (def.isTurret) {
+    const cap = turretCapStatus(state, s);
+    if (!cap.backed) {
+      const pulse = 0.28 + Math.sin(state.time * 3.4) * 0.1;
+      const warn = cachedObject("power-nocap", () => {
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(HEX_SIZE * 0.78, HEX_SIZE * 1.02, 36),
+          new THREE.MeshBasicMaterial({
+            color: 0xfb7185,
+            transparent: true,
+            opacity: pulse,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        return mesh;
+      }) as THREE.Mesh;
+      const warnMat = warn.material as THREE.MeshBasicMaterial;
+      warnMat.color.setHex(0xfb7185);
+      warnMat.opacity = pulse;
+      warn.position.set(p.x, p.y + 1.9, p.z);
+    } else if ((s.specialCharge ?? 0) > 0.02) {
+      const ready = (s.specialCharge ?? 0) >= 0.995;
+      const pulse = 0.35 + Math.sin(state.time * (ready ? 8.5 : 4.2)) * (ready ? 0.28 : 0.12);
+      const aura = cachedObject("power-aura", () => {
+        const mesh = new THREE.Mesh(
+          new THREE.RingGeometry(HEX_SIZE * 0.78, HEX_SIZE * 1.02, 36),
+          new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            transparent: true,
+            opacity: pulse,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          }),
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        return mesh;
+      }) as THREE.Mesh;
+      const auraMat = aura.material as THREE.MeshBasicMaterial;
+      auraMat.color.setHex(ready ? 0xfde68a : 0xf59e0b);
+      auraMat.opacity = pulse;
+      aura.position.set(p.x, p.y + 1.9, p.z);
+    }
   }
 }
 
@@ -2044,7 +2067,7 @@ export interface OverlayBadge {
   id: string;
   x: number;
   y: number;
-  kind: "resource" | "claim" | "build";
+  kind: "resource" | "claim" | "build" | "overcharge";
   label: string;
   sub: string;
   ok: boolean;
@@ -2093,6 +2116,27 @@ export function collectOverlays(canvas: HTMLCanvasElement, state: GameState, _ca
           icon: state.buildKind,
           costIron: why === "Hex is unclaimed" ? undefined : def.costIron,
           costCrystal: why === "Hex is unclaimed" ? undefined : def.costCrystal,
+        });
+      }
+    }
+  }
+  const selected = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
+  if (selected && getDef(selected.kind).isTurret && state.mode === "inspect") {
+    const tile = state.tiles.get(hexKey(selected.q, selected.r));
+    if (tile && isRevealed(tile)) {
+      const cap = turretCapStatus(state, selected);
+      const p = hexToPixel(tile.q, tile.r);
+      const scr = worldToScreen(canvas, p.x, tile.elevation * 26 + 28, p.y);
+      if (scr?.visible) {
+        out.push({
+          id: "overcharge",
+          x: scr.x,
+          y: scr.y,
+          kind: "overcharge",
+          label: cap.backed ? "Overcharge · Cap backed" : "Overcharge · Need Cap",
+          sub: "",
+          ok: cap.backed,
+          icon: cap.backed ? "capacitor" : selected.kind,
         });
       }
     }
