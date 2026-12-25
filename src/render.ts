@@ -956,9 +956,10 @@ function syncCables(state: GameState): void {
     let curve = group?.userData.curve as THREE.CatmullRomCurve3 | undefined;
     const rebuild = !group || group.userData.sig !== sig || !curve;
     if (rebuild) curve = linkEdgeCurve(state, sa, sb, 8.6, 1.6);
-    const coreGeo = rebuild ? new THREE.TubeGeometry(curve!, 22, selected ? radius * 1.55 : radius, 6, false) : null;
-    const haloGeo = rebuild ? new THREE.TubeGeometry(curve!, 22, selected ? radius * 5.2 : radius * 2.35, 8, false) : null;
-    const hitGeo = rebuild ? new THREE.TubeGeometry(curve!, 18, 5.2, 8, false) : null;
+    const tubular = Math.max(22, ((curve?.points.length ?? 2) - 1) * 3);
+    const coreGeo = rebuild ? new THREE.TubeGeometry(curve!, tubular, selected ? radius * 1.55 : radius, 6, false) : null;
+    const haloGeo = rebuild ? new THREE.TubeGeometry(curve!, tubular, selected ? radius * 5.2 : radius * 2.35, 8, false) : null;
+    const hitGeo = rebuild ? new THREE.TubeGeometry(curve!, Math.max(18, tubular - 4), 5.2, 8, false) : null;
     if (!group) {
       group = new THREE.Group();
       const pal = wirePalette(w.tier, hv);
@@ -1728,10 +1729,10 @@ function syncOverlay(state: GameState): void {
         }
         const preview = cachedObject(`preview-line:${s.id}`, () => {
           const geo = new THREE.BufferGeometry();
-          geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(13 * 3), 3));
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(33 * 3), 3));
           return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7af0ff, transparent: true, opacity: 0.78 }));
         }) as THREE.Line;
-        const pts = curve.getPoints(12);
+        const pts = curve.getPoints(32);
         const attr = preview.geometry.getAttribute("position") as THREE.BufferAttribute;
         for (let pi = 0; pi < pts.length; pi++) {
           const pt = pts[pi]!;
