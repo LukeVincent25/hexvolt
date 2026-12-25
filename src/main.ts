@@ -19,6 +19,7 @@ import {
   tryExpandSelected,
   tryPipeSelectedExtractor,
   beginBeltEdit,
+  isClaimable,
   trySellSelected,
   tryUpgradeSelected,
   tryUpgradeWire,
@@ -41,9 +42,11 @@ import { connectWire, solveGrid } from "./power";
 import { latestSave, loadSave, writeSave, type SaveSlot } from "./save";
 import {
   beginOnboarding,
+  closeInspectPanel,
   collapseChrome,
   hideStartMenu,
   mount,
+  openInspectPanel,
   openPlacedInfo,
   openTerrainInfo,
   readingOverlayOpen,
@@ -118,7 +121,8 @@ function boot(): void {
       state.buildKind = kind;
       state.pendingBuildHex = null;
       state.beltEdit = null;
-      collapseChrome();
+      closeInspectPanel();
+      clearSelection(state);
     },
     onNewMap: () => {
       audio.play("tap");
@@ -236,6 +240,7 @@ function boot(): void {
       }
     },
     onDismissInspect: () => {
+      closeInspectPanel();
       clearSelection(state);
     },
     onUpgradeWire: () => {
@@ -260,6 +265,7 @@ function boot(): void {
     onCancelBuild: () => {
       cancelBuildPreview(state);
       collapseChrome();
+      closeInspectPanel();
       audio.play("tap");
     },
     onDeleteWire: () => {
@@ -343,15 +349,23 @@ function boot(): void {
         state.pipeFromId = null;
         return;
       }
+      closeInspectPanel();
       clearSelection(state);
-      collapseChrome();
     },
     onLongPressStructure: (structureId) => {
       const structure = state.structures.get(structureId);
       if (!structure) return;
+      state.selectedHex = { q: structure.q, r: structure.r };
+      state.selectedStructureId = structure.id;
+      state.selectedWireId = null;
+      state.selectedPipeId = null;
+      if (state.mode !== "build") state.mode = "inspect";
+      openInspectPanel();
       openPlacedInfo(state, structure);
     },
     onLongPressTerrain: (q, r) => {
+      if (state.mode !== "build") state.mode = "inspect";
+      openInspectPanel();
       openTerrainInfo(state, q, r);
     },
     onDeleteLink: (kind, id) => {
@@ -372,9 +386,14 @@ function boot(): void {
         (world ? hitSalvage(state, world.x, world.y) : null) ?? salvageOnHex(state, hex.q, hex.r);
       const selected = state.selectedStructureId ? state.structures.get(state.selectedStructureId) : undefined;
       const configuringBelt = Boolean(selected && isBeltKind(selected.kind));
+      const tappedTile = state.tiles.get(`${hex.q},${hex.r}`);
+      const secondTapExpand = Boolean(
+        tappedTile && !tappedTile.claimed && !tappedTile.structureId && isClaimable(state, hex),
+      );
       if (
         !salvageHit &&
         !configuringBelt &&
+        !secondTapExpand &&
         state.mode === "inspect" &&
         !state.selectedWireId &&
         !state.selectedPipeId &&
@@ -382,9 +401,11 @@ function boot(): void {
         state.selectedHex.q === hex.q &&
         state.selectedHex.r === hex.r
       ) {
+        closeInspectPanel();
         clearSelection(state);
         return;
       }
+      closeInspectPanel();
       const beforeWires = state.wires.length;
       const beforePipes = state.pipes.length;
       const ironBefore = state.iron;
@@ -454,9 +475,17 @@ function frame(now: number): void {
     (structureId) => {
       const structure = state.structures.get(structureId);
       if (!structure) return;
+      state.selectedHex = { q: structure.q, r: structure.r };
+      state.selectedStructureId = structure.id;
+      state.selectedWireId = null;
+      state.selectedPipeId = null;
+      if (state.mode !== "build") state.mode = "inspect";
+      openInspectPanel();
       openPlacedInfo(state, structure);
     },
     (q, r) => {
+      if (state.mode !== "build") state.mode = "inspect";
+      openInspectPanel();
       openTerrainInfo(state, q, r);
     },
   );

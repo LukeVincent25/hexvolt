@@ -121,7 +121,7 @@ const MODES: { mode: Mode; label: string; aria: string }[] = [
 ];
 
 const ONBOARD = [
-  { title: "Claim the frontier", body: "Tap a glowing frontier hex, then press Expand to claim it." },
+  { title: "Claim the frontier", body: "Tap a glowing frontier hex to preview the cost, then tap it again to claim it. Long-press any tile for details." },
   { title: "Power the guns", body: "Open Wires, tap a source, then tap a target. Each generator sends only 1 wire — branch with a Relay Pylon. Tap a wire to flip its flow." },
   { title: "Hold the HQ", body: "Waves launch when the countdown ends. You can keep building, wiring, and collecting iron during the fight." },
 ];
@@ -259,6 +259,7 @@ let continueBtn: HTMLButtonElement | null = null;
 let toastTimer = 0;
 let lastToast = "";
 let drawerOpen = false;
+let inspectOpen = false;
 let menuOpen = false;
 let buildCategory: BuildCategory = "generators";
 const floatNodes = new Map<string, HTMLElement>();
@@ -641,6 +642,7 @@ function bindLongPress(node: HTMLElement, onHold: () => void, onTap: () => void)
   let startY = 0;
   let held = false;
   let tracking = false;
+  let moved = false;
   const clear = () => {
     tracking = false;
     window.clearTimeout(timer);
@@ -648,27 +650,39 @@ function bindLongPress(node: HTMLElement, onHold: () => void, onTap: () => void)
   node.addEventListener("pointerdown", (e) => {
     tracking = true;
     held = false;
+    moved = false;
     startX = e.clientX;
     startY = e.clientY;
+    try {
+      node.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture unsupported */
+    }
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      if (!tracking) return;
+      if (!tracking || moved) return;
       held = true;
       onHold();
     }, 400);
   });
   node.addEventListener("pointermove", (e) => {
     if (!tracking) return;
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) clear();
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+      moved = true;
+      clear();
+    }
   });
   node.addEventListener("pointerup", clear);
-  node.addEventListener("pointercancel", clear);
-  node.addEventListener("pointerleave", clear);
+  node.addEventListener("pointercancel", () => {
+    moved = true;
+    clear();
+  });
   node.addEventListener("click", (e) => {
-    if (held) {
+    if (held || moved) {
       e.preventDefault();
       e.stopPropagation();
       held = false;
+      moved = false;
       return;
     }
     onTap();
@@ -788,6 +802,18 @@ export function collapseChrome(): void {
   setMenuOpen(false);
 }
 
+export function openInspectPanel(): void {
+  inspectOpen = true;
+}
+
+export function closeInspectPanel(): void {
+  inspectOpen = false;
+}
+
+export function inspectPanelOpen(): boolean {
+  return inspectOpen;
+}
+
 function selectedTerrain(): { state: GameState; tile: NonNullable<ReturnType<GameState["tiles"]["get"]>> } | null {
   if (!liveState) return null;
   const hex = liveState.selectedHex ?? liveState.pendingBuildHex;
@@ -802,7 +828,7 @@ export function openTerrainInfo(state: GameState, q: number, r: number, trait?: 
   if (!tile) return;
   state.selectedHex = { q, r };
   state.selectedStructureId = tile.structureId;
-  state.mode = "inspect";
+  if (state.mode !== "build") state.mode = "inspect";
   openInfo(terrainInfoCard(state, tile, trait), { kind: "terrain", q, r, trait: trait ?? "biome" });
 }
 
@@ -945,8 +971,9 @@ function fillInspect(state: GameState): void {
       : undefined;
   const wire = state.selectedWireId ? state.wires.find((w) => w.id === state.selectedWireId) : undefined;
   const pipe = state.selectedPipeId ? state.pipes.find((p) => p.id === state.selectedPipeId) : undefined;
-  const inspectMode = state.mode === "inspect";
-  const show = inspectMode && Boolean(tile || wire || pipe);
+  const linkSelected = Boolean(wire || pipe);
+  if (!tile && !linkSelected) inspectOpen = false;
+  const show = Boolean(tile || wire || pipe) && (inspectOpen || linkSelected);
   setClass(refs.inspect, "is-on", show);
   if (!show) {
     refs.powerBox.hidden = true;
@@ -1307,6 +1334,30 @@ function syncFloats(state: GameState, cam: Camera): void {
       if (badge.costIron != null) node.append(payNode(costBits(badge.costIron, badge.costCrystal ?? 0)));
     }
   }
+  if (state.mode === "inspect" && state.selectedHex && !state.selectedStructureId) {
+    const tile = state.tiles.get(hexKey(state.selectedHex.q, state.selectedHex.r));
+    if (tile && isClaimable(state, tile) && !tile.claimed) {
+      const cost = claimCost(state, tile);
+      const pix = hexToPixel(tile.q, tile.r);
+      const scr = worldToScreen(canvas, pix.x, (tile.elevation ?? 0.25) * 26 + 22, pix.y);
+      if (scr?.visible) {
+        live.add("claim");
+        let node = floatNodes.get("claim");
+        if (!node) {
+          node = el("div", "hv-tip");
+          refs.floats.append(node);
+          floatNodes.set("claim", node);
+        }
+        node.className = "hv-tip";
+        node.style.transform = `translate(${scr.x}px, ${scr.y}px) translate(-50%, -120%)`;
+        const floatKey = `claim|${cost.iron}|${cost.crystal}`;
+        if (node.dataset.key !== floatKey) {
+          node.dataset.key = floatKey;
+          node.replaceChildren(icon("expand"), document.createTextNode("Tap again"), payNode(costBits(cost.iron, cost.crystal)));
+        }
+      }
+    }
+  }
   for (const [id, node] of floatNodes) {
     if (!live.has(id)) {
       node.remove();
@@ -1416,6 +1467,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   root.replaceChildren();
   floatNodes.clear();
   drawerOpen = false;
+  inspectOpen = false;
   menuOpen = false;
   buildCategory = "generators";
   lastHqHp = -1;
@@ -1530,7 +1582,14 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const inspectBadge = el("span", "hv-badge", "Claimed");
   const closeBtn = btn("hv-close", "Close inspector");
   closeBtn.append(icon("close"));
-  closeBtn.addEventListener("click", () => handlers?.onDismissInspect?.());
+  closeBtn.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+  });
+  closeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeInspectPanel();
+    handlers?.onDismissInspect?.();
+  });
   inspectTop.append(inspectIcon, inspectTitle, inspectBadge, closeBtn);
   const inspectLine = el("p", "hv-inspect-line", "");
   const inspectMeta = el("p", "hv-inspect-meta", "");
@@ -1691,6 +1750,8 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
   const buildShell = stripShell("Build");
   const build = buildShell.wrap;
   build.classList.add("hv-build");
+  buildShell.collapse.setAttribute("aria-label", "Close build menu");
+  buildShell.collapse.replaceChildren(icon("close"));
   const buildTop = el("div", "hv-build-top");
   buildTop.append(buildShell.collapse);
   const catsEl = el("div", "hv-build-cats");
@@ -1730,7 +1791,7 @@ export function mount(root: HTMLElement, nextHandlers: UiHandlers): void {
       () => openInfo(buildInfoCard(kind), { kind: "build", id: kind }),
       () => {
         buildCategory = categoryOf(kind);
-        drawerOpen = false;
+        drawerOpen = true;
         handlers?.onBuild(kind);
       },
     );
@@ -2167,7 +2228,7 @@ export function sync(state: GameState, cam: Camera): void {
   }
 
   const drawer = drawerOpen && !locked && state.mode === "build";
-  const placing = !drawer && !locked && state.mode === "build" && Boolean(state.buildKind);
+  const placing = !locked && state.mode === "build" && Boolean(state.buildKind);
   setClass(refs.build, "is-on", drawer);
   setClass(refs.root, "is-building", drawer);
   setClass(refs.root, "is-placing", placing);
@@ -2211,7 +2272,7 @@ export function sync(state: GameState, cam: Camera): void {
   if (linkDelete) linkDelete.hidden = !state.selectedWireId && !state.selectedPipeId;
   setClass(refs.linkPrompt, "is-step2", linkingFrom);
 
-  setClass(refs.confirm, "is-on", placing);
+  setClass(refs.confirm, "is-on", placing && !drawer);
   if (placing) {
     const thumbKey =
       state.mode === "pipe" ? "pipe" : state.mode === "wire" ? `wire${state.wireTier}` : (state.buildKind ?? "pulse");
@@ -2373,8 +2434,7 @@ export function readingOverlayOpen(): boolean {
   if (!refs) return false;
   return (
     startView !== null ||
-    drawerOpen ||
-    refs.inspect.classList.contains("is-on") ||
+    (inspectOpen && refs.inspect.classList.contains("is-on")) ||
     refs.info.classList.contains("is-on") ||
     refs.statTip.classList.contains("is-on")
   );

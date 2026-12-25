@@ -480,6 +480,21 @@ export function handleTapHex(
     }
   }
 
+  const sameHex =
+    Boolean(state.selectedHex) && state.selectedHex!.q === hex.q && state.selectedHex!.r === hex.r;
+  if (
+    state.mode === "inspect" &&
+    sameHex &&
+    !state.beltEdit &&
+    !tile.structureId &&
+    !tile.claimed &&
+    isClaimable(state, hex)
+  ) {
+    const msg = tryExpandSelected(state);
+    if (msg && /claimed/i.test(msg)) clearSelection(state);
+    return msg;
+  }
+
   selectHex(state, hex);
 
   if (buildLocked(state) && state.mode !== "inspect") {
