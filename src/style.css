@@ -29,7 +29,7 @@
   --hud-h: 98px;
   --dock-h: 52px;
   --strip-h: 72px;
-  --build-h: 108px;
+  --build-h: min(25dvh, 211px);
   --radius: 14px;
   --tap: 44px;
   color-scheme: dark;
@@ -991,26 +991,33 @@ button:disabled {
 }
 
 .hv-build {
-  height: min(72dvh, calc(100dvh - var(--safe-t) - var(--hud-h) - var(--dock-h) - 16px));
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-b) + var(--dock-h));
+  height: calc(var(--build-h) - var(--dock-h));
+  min-height: 132px;
+  max-height: calc(28dvh - var(--dock-h));
   flex-direction: column;
   align-items: stretch;
   overflow: hidden;
-  gap: 10px;
-  padding: 12px 12px calc(12px + var(--safe-b)) 12px;
+  gap: 6px;
+  padding: 8px 8px 6px;
   z-index: 22;
+  border-radius: 0;
+  touch-action: pan-x;
 }
 
 .hv-build-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 48px;
-  flex: 0 0 48px;
+  gap: 6px;
+  height: 36px;
+  flex: 0 0 36px;
 }
 
 .hv-build .hv-collapse {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   position: static;
 }
 
@@ -1024,7 +1031,7 @@ button:disabled {
 .hv-cat {
   flex: 1;
   min-width: 0;
-  height: 44px;
+  height: 34px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: rgba(10, 18, 30, 0.92);
@@ -1121,18 +1128,19 @@ button:disabled {
 }
 
 .hv-build-chips {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: start;
-  gap: 10px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   flex: 1;
   min-height: 0;
   height: auto;
-  padding: 2px 2px 8px;
+  padding: 2px 2px 4px;
   scrollbar-width: none;
 }
 
@@ -1140,15 +1148,27 @@ button:disabled {
 
 .hv-build .hv-chip,
 .hv-build .hv-wire-chip {
-  width: auto;
-  height: 154px;
-  padding: 8px 6px 7px;
-  gap: 3px;
+  flex: 0 0 auto;
+  width: 78px;
+  height: 100%;
+  max-height: 92px;
+  padding: 4px 4px 3px;
+  gap: 1px;
+  touch-action: pan-x;
 }
 
 .hv-build .hv-chip-thumb {
-  width: 78px;
-  height: 78px;
+  width: 36px;
+  height: 36px;
+}
+
+.hv-build .hv-chip-name {
+  font-size: 9px;
+}
+
+.hv-build .hv-chip-cost,
+.hv-build .hv-chip-watts {
+  font-size: 8px;
 }
 
 .hv-chip-watts {
@@ -1523,6 +1543,13 @@ button:disabled {
   .hv-inspect {
     right: calc(var(--safe-r) + 72px);
     bottom: calc(var(--safe-b) + 8px);
+  }
+
+  .hv-build {
+    right: calc(var(--safe-r) + 72px);
+    bottom: calc(var(--safe-b) + 8px);
+    height: min(28dvh, 180px);
+    max-height: min(28dvh, 180px);
   }
 
   .hv-zoom { right: calc(var(--safe-r) + 72px); }
@@ -2343,11 +2370,18 @@ button:active {
   50% { box-shadow: 0 0 0 1px rgba(255, 184, 0, 0.7), 0 0 28px rgba(0, 240, 255, 0.42); }
 }
 
-.hv-root.is-building .hv-zoom,
 .hv-root:has(.hv-inspect.is-on) .hv-zoom,
-.hv-root.is-placing .hv-inspect {
+.hv-root.is-placing .hv-inspect:not(.is-on) {
   opacity: 0;
   pointer-events: none;
+}
+
+.hv-root.is-building .hv-inspect {
+  bottom: calc(var(--safe-b) + var(--build-h) + 8px);
+}
+
+.hv-root.is-building .hv-zoom {
+  top: 36%;
 }
 
 /* Full-width top HQ health bar + low-HP danger */

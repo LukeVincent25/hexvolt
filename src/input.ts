@@ -231,7 +231,7 @@ export function tickHold(
     onLongPressStructure?.(tile.structureId);
     return;
   }
-  if (tile && state.mode === "inspect" && heldMs >= 400 && !ptr.infoFired) {
+  if (tile && (state.mode === "inspect" || state.mode === "build") && heldMs >= 400 && !ptr.infoFired) {
     const w = screenToWorld(ptr.downPos.x, ptr.downPos.y, canvas, ptr.cam);
     const wire = hitWire(state, w.x, w.y, WIRE_HIT_RADIUS / ptr.cam.zoom);
     const pipe = hitPipe(state, w.x, w.y, PIPE_HIT_RADIUS / ptr.cam.zoom);
